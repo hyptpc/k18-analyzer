@@ -665,7 +665,13 @@ LocalTrackSearch(const std::vector<DCHC>& HC,
     }
   }
 
-  FinalizeTrack(FUNC_NAME, TrackCont, DCLTrackComp(), CandCont);
+  // BlcTrackCandidateScore != 0: DCLTrackCompBlcScore; else DCLTrackComp
+  if (gUser.Has("BlcTrackCandidateScore")
+      && gUser.GetParameter("BlcTrackCandidateScore") != 0.) {
+    FinalizeTrack(FUNC_NAME, TrackCont, DCLTrackCompBlcScore(), CandCont);
+  } else {
+    FinalizeTrack(FUNC_NAME, TrackCont, DCLTrackComp(), CandCont);
+  }
   return status ? TrackCont.size() : -1;
 }
 

@@ -89,7 +89,9 @@ struct Event
 Event event;
 
 // BLC track quality cut on chi2/NDF (DCLocalTrack::GetChiSquare is already chi2/NDF);
-// UserParam D5MaxBlc1Chi2Ndf / D5MaxBlc2Chi2Ndf override the defaults
+// UserParam D5MaxBlc1Chi2Ndf / D5MaxBlc2Chi2Ndf override the defaults.
+// LocalTrackSearch ranking: UserParam BlcTrackCandidateScore != 0 enables
+// DCLTrackCompBlcScore (lambda=9); missing / 0 keeps DCLTrackComp.
 constexpr Double_t kDefaultMaxBlc1Chi2Ndf = 50.0;
 constexpr Double_t kDefaultMaxBlc2Chi2Ndf = 20.0;
 

@@ -170,6 +170,41 @@ struct DCLTrackComp
 };
 
 //_____________________________________________________________________________
+// BLC 4-parameter fit: S = chi2_ndf*(Nhit-4) - nhit_factor*Nhit (nhit_factor=9 provisional).
+// Smaller S is better; S is often negative. Equals are false.
+struct DCLTrackCompBlcScore
+{
+  static constexpr Double_t nhit_factor = 9.;
+
+  Bool_t operator()(const DCLocalTrack* const p1,
+                    const DCLocalTrack* const p2) const
+    {
+      const Int_t n1 = p1->GetNHit(), n2 = p2->GetNHit();
+      const Double_t chi1 = p1->GetChiSquare(), chi2 = p2->GetChiSquare();
+      const Bool_t fin1 = std::isfinite(chi1);
+      const Bool_t fin2 = std::isfinite(chi2);
+      if (fin1 != fin2)
+        return fin1;
+      if (!fin1)
+        return false;
+
+      if (n1 <= 4 || n2 <= 4) {
+        if (n1 != n2)
+          return (n1 > n2);
+        return (chi1 < chi2);
+      }
+
+      const Double_t s1 = chi1 * (n1 - 4) - nhit_factor * n1;
+      const Double_t s2 = chi2 * (n2 - 4) - nhit_factor * n2;
+      if (s1 != s2)
+        return (s1 < s2);
+      if (n1 != n2)
+        return (n1 > n2);
+      return (chi1 < chi2);
+    }
+};
+
+//_____________________________________________________________________________
 struct DCLTrackComp1
 {
   Bool_t operator()(const DCLocalTrack * const p1,
