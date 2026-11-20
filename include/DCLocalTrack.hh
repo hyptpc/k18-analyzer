@@ -3,6 +3,7 @@
 #ifndef DC_LOCAL_TRACK_HH
 #define DC_LOCAL_TRACK_HH
 
+#include <cmath>
 #include <functional>
 #include <vector>
 
@@ -133,23 +134,38 @@ DCLocalTrack::ClassName()
 }
 
 //_____________________________________________________________________________
+// Prefer more hits; same N by lower chi2. For |ΔN|==1, keep the higher-N
+// track if its chi2 excess is within 3/(N_high-4). Equals are false.
 struct DCLTrackComp
 {
   Bool_t operator()(const DCLocalTrack * const p1,
                     const DCLocalTrack * const p2) const
     {
-      const Int_t n1=p1->GetNHit(), n2=p2->GetNHit();
-      const Double_t chi1=p1->GetChiSquare(), chi2=p2->GetChiSquare();
-      if(n1>n2+1)
-        return true;
-      if(n2>n1+1)
+      const Int_t n1 = p1->GetNHit(), n2 = p2->GetNHit();
+      const Double_t chi1 = p1->GetChiSquare(), chi2 = p2->GetChiSquare();
+      const Bool_t fin1 = std::isfinite(chi1);
+      const Bool_t fin2 = std::isfinite(chi2);
+      if (fin1 != fin2)
+        return fin1;
+      if (!fin1)
         return false;
-      if(n1<=4 || n2<=4)
-        return (n1 >= n2);
-      if(n1==n2)
-        return (chi1 <= chi2);
 
-      return (chi1-chi2 <= 3./(n1-4));// 3-sigma
+      if (n1 > n2+1)
+        return true;
+      if (n2 > n1+1)
+        return false;
+      if (n1 <= 4 || n2 <= 4) {
+        if (n1 != n2)
+          return (n1 > n2);
+        return (chi1 < chi2);
+      }
+      if (n1 == n2)
+        return (chi1 < chi2);
+
+      // |ΔN|==1: decide only from the higher-N side (avoids mutual true)
+      if (n1 > n2)
+        return (chi1 - chi2 <= 3. / (n1 - 4));
+      return !(chi2 - chi1 <= 3. / (n2 - 4));
     }
 };
 
@@ -163,7 +179,7 @@ struct DCLTrackComp1
       const Double_t chi1=p1->GetChiSquare(),chi2=p2->GetChiSquare();
       if(n1>n2) return true;
       if(n2>n1) return false;
-      return (chi1<=chi2);
+      return (chi1 < chi2);
     }
 };
 
@@ -177,7 +193,7 @@ struct DCLTrackComp2
       const Double_t chi1=p1->GetChiSquare(),chi2=p2->GetChiSquare();
       if(n1<n2) return true;
       if(n2<n1) return false;
-      return (chi1<=chi2);
+      return (chi1 < chi2);
     }
 };
 
@@ -192,7 +208,7 @@ struct DCLTrackComp3
       const Double_t a1= std::abs(1.-chi1), a2=std::abs(1.-chi2);
       if(a1<a2) return true;
       if(a2<a1) return false;
-      return (n1<=n2);
+      return (n1 < n2);
     }
 };
 
@@ -209,7 +225,7 @@ struct DCLTrackComp4
       if((n2>n1+1) && (std::abs(chi1-chi2)<2.))
         return false;
 
-      return (chi1<=chi2);
+      return (chi1 < chi2);
     }
 };
 
@@ -220,7 +236,7 @@ struct DCLTrackComp_Nhit
                     const DCLocalTrack * const p2) const
     {
       const Int_t n1=p1->GetNHit(), n2=p2->GetNHit();
-      return (n1>=n2);
+      return (n1 > n2);
     }
 };
 
@@ -231,7 +247,13 @@ struct DCLTrackComp_Chisqr
                     const DCLocalTrack * const p2) const
     {
       const Double_t chi1=p1->GetChiSquare(),chi2=p2->GetChiSquare();
-      return (chi1 <= chi2);
+      const Bool_t fin1 = std::isfinite(chi1);
+      const Bool_t fin2 = std::isfinite(chi2);
+      if (fin1 != fin2)
+        return fin1;
+      if (!fin1)
+        return false;
+      return (chi1 < chi2);
     }
 };
 
