@@ -35,7 +35,8 @@ DCLocalTrack*          MakeTrack(const std::vector<ClusterList>& CandCont,
 Int_t LocalTrackSearch(const std::vector<DCHC>& HC,
                        const DCPairPlaneInfo *PpInfo,
                        Int_t npp, std::vector<DCLocalTrack*>& TrackCont,
-                       Int_t MinNumOfHits=6, Int_t T0Seg=-1);
+                       Int_t MinNumOfHits=6, Int_t T0Seg=-1,
+                       Bool_t keep_cross_nhit_hypotheses=false);
 Int_t LocalTrackSearchVUX(const std::vector<DCHC>& HC,
                           const DCPairPlaneInfo *PpInfo,
                           Int_t npp, std::vector<DCLocalTrack*>& TrackCont,

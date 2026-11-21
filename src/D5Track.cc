@@ -2,7 +2,12 @@
 
 #include "D5Track.hh"
 
+#include <algorithm>
+#include <cstdint>
 #include <iostream>
+#include <limits>
+#include <set>
+#include <vector>
 
 #include <TMath.h>
 #include <Minuit2/Minuit2Minimizer.h>
@@ -368,4 +373,182 @@ D5Track::CalcExclusiveResidual(Bool_t blc2, Int_t ihit,
   resi = hit->GetLocalHitPos() - pred;
   pull = resi / reso;
   return TMath::Finite(resi) && TMath::Finite(pull);
+}
+
+//_____________________________________________________________________________
+namespace
+{
+constexpr Double_t kRescueOrdinaryChi2Ndf = 100.; // chi2/ndf
+constexpr Double_t kRescueGoodChi2Ndf = 10.;       // chi2/ndf
+constexpr Double_t kRescueMaxMomSpan = 0.005;      // GeV/c
+
+std::uint64_t
+HitIdentityKey(const DCLTrackHit* hit)
+{
+  const auto layer = static_cast<std::uint64_t>(hit->GetLayer());
+  const auto wire = static_cast<std::uint64_t>(hit->GetWire());
+  const auto entry = static_cast<std::uint64_t>(hit->GetIndex());
+  return (layer << 40) | (wire << 24) | entry;
+}
+
+Bool_t
+TracksShareHit(const DCLocalTrack* a, const DCLocalTrack* b)
+{
+  if (!a || !b) return false;
+  std::set<std::uint64_t> keys_b;
+  const Int_t nb = b->GetNHit();
+  for (Int_t i = 0; i < nb; ++i) {
+    const auto* hit = b->GetHit(i);
+    if (hit) keys_b.insert(HitIdentityKey(hit));
+  }
+  const Int_t na = a->GetNHit();
+  for (Int_t i = 0; i < na; ++i) {
+    const auto* hit = a->GetHit(i);
+    if (hit && keys_b.count(HitIdentityKey(hit)))
+      return true;
+  }
+  return false;
+}
+
+Bool_t
+IsGoodBlcForRescue(const DCLocalTrack* tr, Double_t max_chi2_ndf)
+{
+  return tr && tr->GetNDF() > 0 && tr->GetChiSquare() < max_chi2_ndf;
+}
+
+Bool_t
+IsRescueGoodPair(Double_t chi2_ndf, Double_t momentum)
+{
+  return TMath::Finite(chi2_ndf) && chi2_ndf < kRescueGoodChi2Ndf
+    && TMath::Finite(momentum) && momentum > 0.;
+}
+} // namespace
+
+//_____________________________________________________________________________
+Bool_t
+TryRescueBlcHypothesis(Int_t ordinary_n_blc1,
+                       Int_t ordinary_n_blc2,
+                       const DCLocalTrack* ordinary_blc1,
+                       const DCLocalTrack* ordinary_blc2,
+                       const std::vector<DCLocalTrack*>& hyp_blc1,
+                       const std::vector<DCLocalTrack*>& hyp_blc2,
+                       Double_t ordinary_best_chi2_ndf,
+                       Double_t max_blc1_chi2_ndf,
+                       Double_t max_blc2_chi2_ndf,
+                       D5BlcRescueResult& out)
+{
+  out = D5BlcRescueResult{};
+  if (ordinary_n_blc1 != 1 || ordinary_n_blc2 != 1)
+    return false;
+  if (!ordinary_blc1 || !ordinary_blc2)
+    return false;
+
+  const Bool_t need_rescue = !TMath::Finite(ordinary_best_chi2_ndf)
+    || ordinary_best_chi2_ndf > kRescueOrdinaryChi2Ndf;
+  if (!need_rescue)
+    return false;
+
+  struct Cand {
+    const DCLocalTrack* blc1 = nullptr;
+    const DCLocalTrack* blc2 = nullptr;
+    Double_t chi2_ndf = 0.;
+    Double_t momentum = 0.;
+    Int_t minuit_status = 0;
+    Double_t delta = 0.;
+    Double_t chi2 = 0.;
+    Int_t ndf = 0;
+    Double_t residual_x = 0.;
+    Double_t residual_y = 0.;
+    Double_t mtxout_x = 0.;
+    Double_t mtxout_u = 0.;
+    Double_t mtxout_y = 0.;
+    Double_t mtxout_v = 0.;
+    Double_t fit_x0 = 0.;
+    Double_t fit_u0 = 0.;
+    Double_t fit_y0 = 0.;
+    Double_t fit_v0 = 0.;
+    Double_t d5_z_in = 0.;
+    Double_t d5_z_out = 0.;
+  };
+  std::vector<Cand> good;
+  Double_t p_min = std::numeric_limits<Double_t>::infinity();
+  Double_t p_max = -std::numeric_limits<Double_t>::infinity();
+
+  for (const auto* h1 : hyp_blc1) {
+    if (!IsGoodBlcForRescue(h1, max_blc1_chi2_ndf)) continue;
+    if (!TracksShareHit(h1, ordinary_blc1)) continue;
+    for (const auto* h2 : hyp_blc2) {
+      if (!IsGoodBlcForRescue(h2, max_blc2_chi2_ndf)) continue;
+      if (!TracksShareHit(h2, ordinary_blc2)) continue;
+      D5Track d5tr(h1, h2);
+      if (!d5tr.CalcMomentum()) continue;
+      const Double_t chi = d5tr.GetD5Chi2Ndf();
+      const Double_t mom = d5tr.GetMomentum();
+      if (!IsRescueGoodPair(chi, mom)) continue;
+      p_min = std::min(p_min, mom);
+      p_max = std::max(p_max, mom);
+      Cand c;
+      c.blc1 = h1;
+      c.blc2 = h2;
+      c.chi2_ndf = chi;
+      c.momentum = mom;
+      c.minuit_status = d5tr.GetMinuitStatus();
+      c.delta = d5tr.GetDelta();
+      c.chi2 = d5tr.GetD5Chi2();
+      c.ndf = d5tr.GetD5Ndf();
+      c.residual_x = d5tr.GetResidualX();
+      c.residual_y = d5tr.GetResidualY();
+      c.mtxout_x = d5tr.GetMtxoutX();
+      c.mtxout_u = d5tr.GetMtxoutU();
+      c.mtxout_y = d5tr.GetMtxoutY();
+      c.mtxout_v = d5tr.GetMtxoutV();
+      c.fit_x0 = d5tr.GetFitX0();
+      c.fit_u0 = d5tr.GetFitU0();
+      c.fit_y0 = d5tr.GetFitY0();
+      c.fit_v0 = d5tr.GetFitV0();
+      c.d5_z_in = d5tr.GetD5ZIn();
+      c.d5_z_out = d5tr.GetD5ZOut();
+      good.push_back(c);
+    }
+  }
+
+  if (good.empty())
+    return false;
+  if (!(p_max - p_min <= kRescueMaxMomSpan))
+    return false;
+
+  std::size_t best = 0;
+  for (std::size_t k = 1; k < good.size(); ++k) {
+    const auto& a = good[k];
+    const auto& b = good[best];
+    if (a.chi2_ndf != b.chi2_ndf) {
+      if (a.chi2_ndf < b.chi2_ndf) best = k;
+    } else if (a.minuit_status != b.minuit_status) {
+      if (a.minuit_status < b.minuit_status) best = k;
+    }
+  }
+
+  const auto& sel = good[best];
+  out.adopted = true;
+  out.blc1 = sel.blc1;
+  out.blc2 = sel.blc2;
+  out.delta = sel.delta;
+  out.momentum = sel.momentum;
+  out.chi2 = sel.chi2;
+  out.ndf = sel.ndf;
+  out.chi2_ndf = sel.chi2_ndf;
+  out.minuit_status = sel.minuit_status;
+  out.residual_x = sel.residual_x;
+  out.residual_y = sel.residual_y;
+  out.mtxout_x = sel.mtxout_x;
+  out.mtxout_u = sel.mtxout_u;
+  out.mtxout_y = sel.mtxout_y;
+  out.mtxout_v = sel.mtxout_v;
+  out.fit_x0 = sel.fit_x0;
+  out.fit_u0 = sel.fit_u0;
+  out.fit_y0 = sel.fit_y0;
+  out.fit_v0 = sel.fit_v0;
+  out.d5_z_in = sel.d5_z_in;
+  out.d5_z_out = sel.d5_z_out;
+  return true;
 }

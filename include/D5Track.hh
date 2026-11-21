@@ -125,4 +125,45 @@ D5Track::ClassName()
   return s_name;
 }
 
+// Limited BLC alternate-hypothesis rescue for D5 (single-track events).
+// Adopted tracks are pointers into the hypothesis containers (not owned here).
+struct D5BlcRescueResult
+{
+  Bool_t adopted = false;
+  const DCLocalTrack* blc1 = nullptr;
+  const DCLocalTrack* blc2 = nullptr;
+  Double_t delta = 0.;
+  Double_t momentum = 0.;
+  Double_t chi2 = 0.;
+  Int_t ndf = 0;
+  Double_t chi2_ndf = 0.;
+  Int_t minuit_status = -1;
+  Double_t residual_x = 0.;
+  Double_t residual_y = 0.;
+  Double_t mtxout_x = 0.;
+  Double_t mtxout_u = 0.;
+  Double_t mtxout_y = 0.;
+  Double_t mtxout_v = 0.;
+  Double_t fit_x0 = 0.;
+  Double_t fit_u0 = 0.;
+  Double_t fit_y0 = 0.;
+  Double_t fit_v0 = 0.;
+  Double_t d5_z_in = 0.;
+  Double_t d5_z_out = 0.;
+};
+
+// ordinary_best_chi2_ndf: NaN if no ordinary D5 pair.
+// Requires ordinary_n_blc1 == ordinary_n_blc2 == 1. Thresholds in GeV/c / chi2/ndf.
+Bool_t
+TryRescueBlcHypothesis(Int_t ordinary_n_blc1,
+                       Int_t ordinary_n_blc2,
+                       const DCLocalTrack* ordinary_blc1,
+                       const DCLocalTrack* ordinary_blc2,
+                       const std::vector<DCLocalTrack*>& hyp_blc1,
+                       const std::vector<DCLocalTrack*>& hyp_blc2,
+                       Double_t ordinary_best_chi2_ndf,
+                       Double_t max_blc1_chi2_ndf,
+                       Double_t max_blc2_chi2_ndf,
+                       D5BlcRescueResult& out);
+
 #endif

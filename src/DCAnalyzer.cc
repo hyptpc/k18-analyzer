@@ -57,7 +57,9 @@ DCAnalyzer::DCAnalyzer(const RawData& raw_data)
     m_BcInHC(NumOfLayersBcIn+1),
     m_BcOutHC(),
     m_BcInTC(),
-    m_BcOutTC()
+    m_BcOutTC(),
+    m_BcInHypothesisTC(),
+    m_BcOutHypothesisTC()
 {
   debug::ObjectCounter::increase(ClassName());
 }
@@ -71,7 +73,9 @@ DCAnalyzer::DCAnalyzer()
     m_BcInHC(NumOfLayersBcIn+1),
     m_BcOutHC(),
     m_BcInTC(),
-    m_BcOutTC()
+    m_BcOutTC(),
+    m_BcInHypothesisTC(),
+    m_BcOutHypothesisTC()
 {
   debug::ObjectCounter::increase(ClassName());
 }
@@ -84,6 +88,8 @@ DCAnalyzer::~DCAnalyzer()
 
   ClearTracksBcIn();
   ClearTracksBcOut();
+  ClearTracksBcInHypotheses();
+  ClearTracksBcOutHypotheses();
   ClearDCHits();
   debug::ObjectCounter::decrease(ClassName());
 }
@@ -196,6 +202,34 @@ DCAnalyzer::TrackSearchBcOut(Int_t T0Seg)
 }
 
 //_____________________________________________________________________________
+Bool_t
+DCAnalyzer::TrackSearchBcInHypotheses(Int_t T0Seg)
+{
+  static const Int_t MinLayer = gUser.GetParameter("MinLayerBcIn");
+  ClearTracksBcInHypotheses();
+  Int_t ntrack = track::LocalTrackSearch(m_BcInHC, PPInfoBcIn, NPPInfoBcIn,
+                                         m_BcInHypothesisTC, MinLayer, T0Seg, true);
+  return ntrack == -1 ? false : true;
+}
+
+//_____________________________________________________________________________
+Bool_t
+DCAnalyzer::TrackSearchBcOutHypotheses(Int_t T0Seg)
+{
+  static const Int_t MinLayer = gUser.GetParameter("MinLayerBcOut");
+  ClearTracksBcOutHypotheses();
+#if BcOut_Pair
+  Int_t ntrack = track::LocalTrackSearch(m_BcOutHC, PPInfoBcOut, NPPInfoBcOut,
+                                         m_BcOutHypothesisTC, MinLayer, T0Seg, true);
+  return ntrack == -1 ? false : true;
+#else
+  (void)T0Seg;
+  (void)MinLayer;
+  return false;
+#endif
+}
+
+//_____________________________________________________________________________
 void
 DCAnalyzer::ClearDCHits()
 {
@@ -234,6 +268,20 @@ void
 DCAnalyzer::ClearTracksBcOut()
 {
   del::ClearContainer(m_BcOutTC);
+}
+
+//_____________________________________________________________________________
+void
+DCAnalyzer::ClearTracksBcInHypotheses()
+{
+  del::ClearContainer(m_BcInHypothesisTC);
+}
+
+//_____________________________________________________________________________
+void
+DCAnalyzer::ClearTracksBcOutHypotheses()
+{
+  del::ClearContainer(m_BcOutHypothesisTC);
 }
 
 //_____________________________________________________________________________

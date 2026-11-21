@@ -206,7 +206,8 @@ FinalizeTrack(const TString& arg,
               DCLocalTC& trackCont,
               Functor comp,
               std::vector<ClusterList>& candCont,
-              Bool_t delete_flag=true)
+              Bool_t delete_same_nhit=true,
+              Bool_t delete_cross_nhit=true)
 {
   ClearFlags(trackCont);
 
@@ -256,7 +257,7 @@ FinalizeTrack(const TString& arg,
   DebugPrint(trackCont, arg+" After Sorting (chisqr)");
 #endif
 
-  if(delete_flag) {
+  if (delete_same_nhit) {
     for(Int_t i = index_pair_vec.size()-1; i>=0; --i) {
       DeleteDuplicatedTracks(trackCont, index_pair_vec[i].first, index_pair_vec[i].second, 0.);
     }
@@ -272,7 +273,8 @@ FinalizeTrack(const TString& arg,
   DebugPrint(trackCont, arg+" After Sorting with comp func ");
 #endif
 
-  if(delete_flag) DeleteDuplicatedTracks(trackCont);
+  if (delete_cross_nhit)
+    DeleteDuplicatedTracks(trackCont);
 
 #if 0
   DebugPrint(trackCont, arg+" After Deleting ");
@@ -604,7 +606,8 @@ Int_t
 LocalTrackSearch(const std::vector<DCHC>& HC,
                  const DCPairPlaneInfo * PpInfo,
                  Int_t npp, DCLocalTC& TrackCont,
-                 Int_t MinNumOfHits, Int_t T0Seg)
+                 Int_t MinNumOfHits, Int_t T0Seg,
+                 Bool_t keep_cross_nhit_hypotheses)
 {
   std::vector<ClusterList> CandCont(npp);
 
@@ -666,11 +669,15 @@ LocalTrackSearch(const std::vector<DCHC>& HC,
   }
 
   // BlcTrackCandidateScore != 0: DCLTrackCompBlcScore; else DCLTrackComp
+  // keep_cross_nhit_hypotheses: same-Nhit cleanup only (D5 alternate pool)
+  const Bool_t delete_cross_nhit = !keep_cross_nhit_hypotheses;
   if (gUser.Has("BlcTrackCandidateScore")
       && gUser.GetParameter("BlcTrackCandidateScore") != 0.) {
-    FinalizeTrack(FUNC_NAME, TrackCont, DCLTrackCompBlcScore(), CandCont);
+    FinalizeTrack(FUNC_NAME, TrackCont, DCLTrackCompBlcScore(), CandCont,
+                  true, delete_cross_nhit);
   } else {
-    FinalizeTrack(FUNC_NAME, TrackCont, DCLTrackComp(), CandCont);
+    FinalizeTrack(FUNC_NAME, TrackCont, DCLTrackComp(), CandCont,
+                  true, delete_cross_nhit);
   }
   return status ? TrackCont.size() : -1;
 }

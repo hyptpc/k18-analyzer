@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include <TMath.h>
 #include <TTree.h>
 
 #include "ConfMan.hh"
@@ -154,6 +155,69 @@ PushD5Result(const D5Track& d5tr, Int_t i, Int_t j, const DCLocalTrack* tr2)
   event.d5_fit_y0.push_back(d5tr.GetFitY0());
   event.d5_fit_v0.push_back(d5tr.GetFitV0());
 }
+
+void
+ClearD5PairBranches()
+{
+  event.d5_blc1_trk.clear(); event.d5_blc2_trk.clear();
+  event.d5_delta.clear(); event.d5_momentum.clear();
+  event.d5_fit_chi2.clear(); event.d5_fit_ndf.clear();
+  event.d5_fit_chi2_ndf.clear();
+  event.d5_minuit_status.clear();
+  event.d5_pair_rank.clear();
+  event.d5_residual_x.clear(); event.d5_residual_y.clear();
+  event.d5_blc2out_x.clear(); event.d5_blc2out_y.clear();
+  event.d5_mtxout_x.clear(); event.d5_mtxout_u.clear();
+  event.d5_mtxout_y.clear(); event.d5_mtxout_v.clear();
+  event.d5_fit_x0.clear(); event.d5_fit_u0.clear();
+  event.d5_fit_y0.clear(); event.d5_fit_v0.clear();
+}
+
+void
+ReplaceSingleBlcBranch(Bool_t is_blc1, const DCLocalTrack* tr)
+{
+  if (!tr) return;
+  if (is_blc1) {
+    event.blc1_x.assign(1, tr->GetX0());
+    event.blc1_y.assign(1, tr->GetY0());
+    event.blc1_u.assign(1, tr->GetU0());
+    event.blc1_v.assign(1, tr->GetV0());
+    event.blc1_chi2.assign(1, tr->GetChiSquare());
+    event.ntrack_blc1 = 1;
+  } else {
+    event.blc2_x.assign(1, tr->GetX0());
+    event.blc2_y.assign(1, tr->GetY0());
+    event.blc2_u.assign(1, tr->GetU0());
+    event.blc2_v.assign(1, tr->GetV0());
+    event.blc2_chi2.assign(1, tr->GetChiSquare());
+    event.ntrack_blc2 = 1;
+  }
+}
+
+void
+PushRescuedD5Result(const D5BlcRescueResult& rescue)
+{
+  event.d5_blc1_trk.push_back(0);
+  event.d5_blc2_trk.push_back(0);
+  event.d5_delta.push_back(rescue.delta);
+  event.d5_momentum.push_back(rescue.momentum);
+  event.d5_fit_chi2.push_back(rescue.chi2);
+  event.d5_fit_ndf.push_back(rescue.ndf);
+  event.d5_fit_chi2_ndf.push_back(rescue.chi2_ndf);
+  event.d5_minuit_status.push_back(rescue.minuit_status);
+  event.d5_residual_x.push_back(rescue.residual_x);
+  event.d5_residual_y.push_back(rescue.residual_y);
+  event.d5_blc2out_x.push_back(rescue.blc2->GetX(event.d5_z_out));
+  event.d5_blc2out_y.push_back(rescue.blc2->GetY(event.d5_z_out));
+  event.d5_mtxout_x.push_back(rescue.mtxout_x);
+  event.d5_mtxout_u.push_back(rescue.mtxout_u);
+  event.d5_mtxout_y.push_back(rescue.mtxout_y);
+  event.d5_mtxout_v.push_back(rescue.mtxout_v);
+  event.d5_fit_x0.push_back(rescue.fit_x0);
+  event.d5_fit_u0.push_back(rescue.fit_u0);
+  event.d5_fit_y0.push_back(rescue.fit_y0);
+  event.d5_fit_v0.push_back(rescue.fit_v0);
+}
 }
 
 //_____________________________________________________________________________
@@ -282,6 +346,9 @@ ProcessNormal()
   }
 
   std::vector<std::pair<Int_t, Int_t>> d5_pairs;
+  const Bool_t single_each = (nt1 == 1 && nt2 == 1);
+  // Defer D5 QA hist until the final adopted pair on single-track events.
+  const Bool_t defer_d5_qa = single_each;
 
   if (!good_blc1.empty() && !good_blc2.empty()) {
     for (Int_t i : good_blc1) {
@@ -298,29 +365,72 @@ ProcessNormal()
 #if DEBUG_D5
         std::cout << "[D5 Debug] Event: " << event.event_number
                   << " | BLC1 Trk: " << i << " -> BLC2 Trk: " << j << "\n"
-                  << "   - D5ZIn: " << event.d5_z_in << " | D5ZOut: " << event.d5_z_out << "\n"
-                  << "   - BLC1 (x, u) at D5ZIn: ("
-                  << tr1->GetX(event.d5_z_in) << ", " << tr1->GetU0()*1000.0 << " mrad)\n"
-                  << "   - BLC2 (x, u) at D5ZOut: ("
-                  << tr2->GetX(event.d5_z_out) << ", " << tr2->GetU0()*1000.0 << " mrad)\n"
-                  << "   - mtxout (x, u): ("
-                  << d5tr.GetMtxoutX() << ", " << d5tr.GetMtxoutU() << ")\n"
-                  << "   - Reconstructed Delta: " << d5tr.GetDelta() << " %\n"
                   << "   - Momentum: " << d5tr.GetMomentum() << " GeV/c\n"
-                  << "   - Chi2/ndf: " << d5tr.GetD5Chi2() << " / "
-                  << d5tr.GetD5Ndf() << std::endl;
+                  << "   - Chi2/ndf: " << d5tr.GetD5Chi2Ndf() << std::endl;
 #endif
 
-        evAna.D5Tracking(d5tr);
+        if (!defer_d5_qa)
+          evAna.D5Tracking(d5tr);
       }
     }
     AssignD5PairRanks();
 
+    Bool_t rescued = false;
+    const DCLocalTrack* rescue_tr1 = nullptr;
+    const DCLocalTrack* rescue_tr2 = nullptr;
+
+    if (defer_d5_qa) {
+      Double_t ordinary_best_chi = std::numeric_limits<Double_t>::quiet_NaN();
+      for (Double_t c : event.d5_fit_chi2_ndf) {
+        if (!TMath::Finite(ordinary_best_chi) || c < ordinary_best_chi)
+          ordinary_best_chi = c;
+      }
+
+      dcAna.TrackSearchBcInHypotheses();
+      dcAna.TrackSearchBcOutHypotheses();
+      D5BlcRescueResult rescue;
+      if (TryRescueBlcHypothesis(nt1, nt2,
+                                 dcAna.GetTrackBcIn(0),
+                                 dcAna.GetTrackBcOut(0),
+                                 dcAna.GetBcInHypothesisContainer(),
+                                 dcAna.GetBcOutHypothesisContainer(),
+                                 ordinary_best_chi,
+                                 max_blc1, max_blc2, rescue)
+          && rescue.adopted && rescue.blc1 && rescue.blc2) {
+        ClearD5PairBranches();
+        d5_pairs.clear();
+        ReplaceSingleBlcBranch(true, rescue.blc1);
+        ReplaceSingleBlcBranch(false, rescue.blc2);
+        PushRescuedD5Result(rescue);
+        d5_pairs.emplace_back(0, 0);
+        AssignD5PairRanks();
+        rescued = true;
+        rescue_tr1 = rescue.blc1;
+        rescue_tr2 = rescue.blc2;
+      }
+
+      if (rescued) {
+        D5Track d5tr(rescue_tr1, rescue_tr2);
+        if (d5tr.CalcMomentum())
+          evAna.D5Tracking(d5tr);
+      } else {
+        for (size_t k = 0; k < d5_pairs.size(); ++k) {
+          const Int_t i = d5_pairs[k].first;
+          const Int_t j = d5_pairs[k].second;
+          D5Track d5tr(dcAna.GetTrackBcIn(i), dcAna.GetTrackBcOut(j));
+          if (!d5tr.CalcMomentum()) continue;
+          evAna.D5Tracking(d5tr);
+        }
+      }
+    }
+
     for (size_t k = 0; k < d5_pairs.size(); ++k) {
       if (event.d5_pair_rank[k] != 0) continue;
-      const Int_t i = d5_pairs[k].first;
-      const Int_t j = d5_pairs[k].second;
-      D5Track d5tr(dcAna.GetTrackBcIn(i), dcAna.GetTrackBcOut(j));
+      const DCLocalTrack* tr1 = rescued ? rescue_tr1
+        : dcAna.GetTrackBcIn(d5_pairs[k].first);
+      const DCLocalTrack* tr2 = rescued ? rescue_tr2
+        : dcAna.GetTrackBcOut(d5_pairs[k].second);
+      D5Track d5tr(tr1, tr2);
       if (!d5tr.CalcMomentum()) continue;
       // exclusive refit per hit (heavy); UserParam D5WireResiExclusive 0 turns it off
       const Bool_t exclusive = !gUser.Has("D5WireResiExclusive")

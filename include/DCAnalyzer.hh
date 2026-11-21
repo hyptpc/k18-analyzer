@@ -39,6 +39,9 @@ private:
   std::vector<DCHC>      m_BcOutHC;
   DCLocalTC              m_BcInTC;
   DCLocalTC              m_BcOutTC;
+  // Same-Nhit cleanup kept; cross-Nhit duplicates retained for D5 rescue.
+  DCLocalTC              m_BcInHypothesisTC;
+  DCLocalTC              m_BcOutHypothesisTC;
 
 public:
   // __ Hit Decoding ________________________________________________________
@@ -55,16 +58,27 @@ public:
   // __ Track Searching _____________________________________________________
   Bool_t TrackSearchBcIn(Int_t T0Seg=-1);
   Bool_t TrackSearchBcOut(Int_t T0Seg=-1);
+  // D5-only alternate pool; does not modify ordinary BcIn/BcOut TC.
+  Bool_t TrackSearchBcInHypotheses(Int_t T0Seg=-1);
+  Bool_t TrackSearchBcOutHypotheses(Int_t T0Seg=-1);
 
   // __ Track Container Access ______________________________________________
   const DCLocalTC& GetBcInTrackContainer()  const { return m_BcInTC; }
   const DCLocalTC& GetBcOutTrackContainer() const { return m_BcOutTC; }
+  const DCLocalTC& GetBcInHypothesisContainer()  const { return m_BcInHypothesisTC; }
+  const DCLocalTC& GetBcOutHypothesisContainer() const { return m_BcOutHypothesisTC; }
 
   Int_t GetNtracksBcIn() const { return m_BcInTC.size(); }
   Int_t GetNtracksBcOut() const { return m_BcOutTC.size(); }
+  Int_t GetNtracksBcInHypotheses() const { return m_BcInHypothesisTC.size(); }
+  Int_t GetNtracksBcOutHypotheses() const { return m_BcOutHypothesisTC.size(); }
 
   const DCLocalTrack* GetTrackBcIn(Int_t l) const { return m_BcInTC.at(l); }
   const DCLocalTrack* GetTrackBcOut(Int_t l) const { return m_BcOutTC.at(l); }
+  const DCLocalTrack* GetTrackBcInHypothesis(Int_t l) const
+    { return m_BcInHypothesisTC.at(l); }
+  const DCLocalTrack* GetTrackBcOutHypothesis(Int_t l) const
+    { return m_BcOutHypothesisTC.at(l); }
 
   // __ Cuts and Filters ____________________________________________________
   void ChiSqrCutBcOut(Double_t chisqr);
@@ -85,6 +99,8 @@ public:
   // __ Clear and Reset _____________________________________________________
   void ResetTracksBcIn()  { ClearTracksBcIn(); }
   void ResetTracksBcOut() { ClearTracksBcOut();}
+  void ResetTracksBcInHypotheses()  { ClearTracksBcInHypotheses(); }
+  void ResetTracksBcOutHypotheses() { ClearTracksBcOutHypotheses(); }
 
 private:
   // __ Internal Helpers ____________________________________________________
@@ -102,6 +118,8 @@ private:
 
   void ClearTracksBcIn();
   void ClearTracksBcOut();
+  void ClearTracksBcInHypotheses();
+  void ClearTracksBcOutHypotheses();
 };
 
 
