@@ -40,6 +40,9 @@ private:
   Double_t m_d5_chi2;
   Int_t    m_d5_ndf;
   Int_t    m_minuit_status;
+  Bool_t   m_cov_valid;
+  Int_t    m_cov_status;
+  Double_t m_param_cov[25]; // row-major 5x5: (x,u,y,v,delta)
 
   Double_t m_fit_x0;
   Double_t m_fit_u0;
@@ -67,6 +70,11 @@ public:
   Double_t GetD5Chi2() const { return m_d5_chi2; }
   Int_t    GetD5Ndf() const { return m_d5_ndf; }
   Int_t    GetMinuitStatus() const { return m_minuit_status; }
+  Bool_t   CovValid() const { return m_cov_valid; }
+  Int_t    CovStatus() const { return m_cov_status; }
+  // Fit-parameter covariance in (x,u,y,v,delta); valid only when CovValid().
+  const Double_t* ParamCov() const { return m_param_cov; }
+  Double_t ParamCov(Int_t i, Int_t j) const;
   Double_t GetD5Chi2Ndf() const
   {
     return m_d5_ndf > 0 ? m_d5_chi2 / static_cast<Double_t>(m_d5_ndf) : -1.0;
@@ -109,8 +117,11 @@ private:
   Int_t      CalcNDF() const;
   void       SetupMinuitVariables(ROOT::Minuit2::Minuit2Minimizer& minimizer,
                                   const Double_t* start) const;
+  // Optional cov_* outs: filled only when non-null. Exclusive refit passes nullptr.
   Bool_t     RunMinuit(const Double_t* start, UInt_t max_calls,
-                       std::vector<Double_t>& xs, Double_t& chi2, Int_t& status);
+                       std::vector<Double_t>& xs, Double_t& chi2, Int_t& status,
+                       Double_t* cov25 = nullptr, Int_t* cov_status = nullptr,
+                       Bool_t* cov_valid = nullptr);
   Double_t   PredictLocalPos(const Double_t* par, Bool_t blc2,
                              const DCLTrackHit* hit) const;
   void       ReadFitParameters(const Double_t* xs);

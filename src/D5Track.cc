@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <set>
@@ -80,6 +81,8 @@ D5Track::D5Track(const DCLocalTrack* blc1, const DCLocalTrack* blc2)
     m_d5_chi2(-1.0),
     m_d5_ndf(0),
     m_minuit_status(-1),
+    m_cov_valid(false),
+    m_cov_status(0),
     m_fit_x0(0.0),
     m_fit_u0(0.0),
     m_fit_y0(0.0),
@@ -91,6 +94,16 @@ D5Track::D5Track(const DCLocalTrack* blc1, const DCLocalTrack* blc2)
     m_mtxout_v(0.0),
     m_excluded_hit(nullptr)
 {
+  std::memset(m_param_cov, 0, sizeof(m_param_cov));
+}
+
+//_____________________________________________________________________________
+Double_t
+D5Track::ParamCov(Int_t i, Int_t j) const
+{
+  if (i < 0 || i >= kNumFitPar || j < 0 || j >= kNumFitPar)
+    return std::numeric_limits<Double_t>::quiet_NaN();
+  return m_param_cov[i * kNumFitPar + j];
 }
 
 //_____________________________________________________________________________
@@ -122,8 +135,13 @@ D5Track::SetupMinuitVariables(ROOT::Minuit2::Minuit2Minimizer& minimizer,
 //_____________________________________________________________________________
 Bool_t
 D5Track::RunMinuit(const Double_t* start, UInt_t max_calls,
-                   std::vector<Double_t>& xs, Double_t& chi2, Int_t& status)
+                   std::vector<Double_t>& xs, Double_t& chi2, Int_t& status,
+                   Double_t* cov25, Int_t* cov_status, Bool_t* cov_valid)
 {
+  if (cov_valid) *cov_valid = false;
+  if (cov_status) *cov_status = 0;
+  if (cov25) std::memset(cov25, 0, sizeof(Double_t) * static_cast<std::size_t>(kNumFitPar * kNumFitPar));
+
   ROOT::Minuit2::Minuit2Minimizer minimizer("Migrad");
   minimizer.SetMaxFunctionCalls(max_calls);
   minimizer.SetTolerance(0.001);
@@ -144,6 +162,29 @@ D5Track::RunMinuit(const Double_t* start, UInt_t max_calls,
   }
   xs.assign(x, x + kNumFitPar);
   chi2 = minimizer.MinValue();
+
+  if (cov25) {
+    // CovMatrixStatus: 0=not calculated, 1=approx, 2=full accurate, 3=full forced.
+    if (minimizer.CovMatrixStatus() == 0)
+      minimizer.Hesse();
+    const Int_t cstat = minimizer.CovMatrixStatus();
+    if (cov_status) *cov_status = cstat;
+    Double_t tmp[kNumFitPar * kNumFitPar];
+    minimizer.GetCovMatrix(tmp);
+    Bool_t all_finite = true;
+    for (Int_t i = 0; i < kNumFitPar * kNumFitPar; ++i) {
+      if (!TMath::Finite(tmp[i])) {
+        all_finite = false;
+        break;
+      }
+    }
+    // Require a calculated matrix (approx or better); exclude status 0.
+    const Bool_t usable = all_finite && cstat >= 1;
+    if (usable) {
+      std::memcpy(cov25, tmp, sizeof(tmp));
+      if (cov_valid) *cov_valid = true;
+    }
+  }
   return true;
 }
 
@@ -181,6 +222,9 @@ D5Track::CalcMomentum()
 
   m_is_fitted = false;
   m_excluded_hit = nullptr;
+  m_cov_valid = false;
+  m_cov_status = 0;
+  std::memset(m_param_cov, 0, sizeof(m_param_cov));
   m_d5_ndf = CalcNDF();
   if (m_d5_ndf < 1) return false;
 
@@ -189,7 +233,9 @@ D5Track::CalcMomentum()
     m_trk_blc1->GetY0(), m_trk_blc1->GetV0(), 0.0 };
   std::vector<Double_t> xs;
   Double_t chi2 = 0.0;
-  if (!RunMinuit(start, kMaxCallsFull, xs, chi2, m_minuit_status)) return false;
+  if (!RunMinuit(start, kMaxCallsFull, xs, chi2, m_minuit_status,
+                 m_param_cov, &m_cov_status, &m_cov_valid))
+    return false;
   ReadFitParameters(xs.data());
 
   m_momentum = m_p0 * (1.0 + m_delta/100.0);
