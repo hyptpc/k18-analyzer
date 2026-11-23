@@ -172,6 +172,12 @@ struct Event
   std::vector<std::vector<Double_t>> mom_vtx;
   std::vector<std::vector<Double_t>> mom_vty;
   std::vector<std::vector<Double_t>> mom_vtz;
+  // Pair-formation snapshot (row = it); unset cells are QuietNaN.
+  std::vector<std::vector<Double_t>> pair_charge;
+  std::vector<std::vector<Double_t>> pair_pid;
+  std::vector<std::vector<Double_t>> pair_is_beam;
+  std::vector<std::vector<Double_t>> pair_is_accidental;
+  std::vector<std::vector<Double_t>> pair_is_k18;
 
   std::vector<std::vector<Double_t>> hitlayer;
   std::vector<std::vector<Double_t>> hitpos_x;
@@ -274,6 +280,7 @@ struct Event
 #endif
       dz_factor, mom0_x, mom0_y, mom0_z, mom0, charge, pid, path,
       closeDistTpc, vtxTpc, vtyTpc, vtzTpc, mom_vtx, mom_vty, mom_vtz,
+      pair_charge, pair_pid, pair_is_beam, pair_is_accidental, pair_is_k18,
       
       hitlayer, hitpos_x, hitpos_y, hitpos_z, calpos_x, calpos_y, calpos_z, residual, residual_x, residual_y, residual_z, helix_t,
 
@@ -336,6 +343,7 @@ struct Event
 #endif
       dz_factor, mom0_x, mom0_y, mom0_z, mom0, charge, pid, path,
       closeDistTpc, vtxTpc, vtyTpc, vtzTpc, mom_vtx, mom_vty, mom_vtz,
+      pair_charge, pair_pid, pair_is_beam, pair_is_accidental, pair_is_k18,
       
       hitlayer, hitpos_x, hitpos_y, hitpos_z, calpos_x, calpos_y, calpos_z, residual, residual_x, residual_y, residual_z, helix_t,
 
@@ -355,7 +363,9 @@ struct Event
     dst::resize_all(n,
       closeDistTpc[it], 
       vtxTpc[it], vtyTpc[it], vtzTpc[it], 
-      mom_vtx[it], mom_vty[it], mom_vtz[it]
+      mom_vtx[it], mom_vty[it], mom_vtz[it],
+      pair_charge[it], pair_pid[it],
+      pair_is_beam[it], pair_is_accidental[it], pair_is_k18[it]
     );
   }
 
@@ -474,6 +484,11 @@ namespace
       event.mom_vtx[it][it_pair] = qnan;
       event.mom_vty[it][it_pair] = qnan;
       event.mom_vtz[it][it_pair] = qnan;
+      event.pair_charge[it][it_pair] = qnan;
+      event.pair_pid[it][it_pair] = qnan;
+      event.pair_is_beam[it][it_pair] = qnan;
+      event.pair_is_accidental[it][it_pair] = qnan;
+      event.pair_is_k18[it][it_pair] = qnan;
     }
 
     for (Int_t it_pair=0; it_pair<nt_tpc; ++it_pair) {
@@ -501,6 +516,22 @@ namespace
       event.mom_vtx[it][it_pair] = mom_vtx_vec.x();
       event.mom_vty[it][it_pair] = mom_vtx_vec.y();
       event.mom_vtz[it][it_pair] = mom_vtx_vec.z();
+
+      event.pair_charge[it][it_pair] = vertex->GetTrackCharge(track_index);
+      event.pair_pid[it][it_pair] = vertex->GetTrackPid(track_index);
+      const UInt_t scatter_flags = vertex->GetScatterTrackFlags();
+      const UInt_t beam_bit = (track_index == 0)
+        ? TPCVertex::kTrack1IsBeam : TPCVertex::kTrack2IsBeam;
+      const UInt_t accidental_bit = (track_index == 0)
+        ? TPCVertex::kTrack1IsAccidental : TPCVertex::kTrack2IsAccidental;
+      const UInt_t k18_bit = (track_index == 0)
+        ? TPCVertex::kTrack1IsK18 : TPCVertex::kTrack2IsK18;
+      event.pair_is_beam[it][it_pair] =
+        ((scatter_flags & beam_bit) != 0) ? 1. : 0.;
+      event.pair_is_accidental[it][it_pair] =
+        ((scatter_flags & accidental_bit) != 0) ? 1. : 0.;
+      event.pair_is_k18[it][it_pair] =
+        ((scatter_flags & k18_bit) != 0) ? 1. : 0.;
     }
   }
 
@@ -1066,6 +1097,11 @@ ConfMan::InitializeHistograms()
   tree->Branch( "mom_vtx", &event.mom_vtx );
   tree->Branch( "mom_vty", &event.mom_vty );
   tree->Branch( "mom_vtz", &event.mom_vtz );
+  tree->Branch( "pair_charge", &event.pair_charge );
+  tree->Branch( "pair_pid", &event.pair_pid );
+  tree->Branch( "pair_is_beam", &event.pair_is_beam );
+  tree->Branch( "pair_is_accidental", &event.pair_is_accidental );
+  tree->Branch( "pair_is_k18", &event.pair_is_k18 );
 #endif
 
   tree->Branch( "hitlayer", &event.hitlayer );
