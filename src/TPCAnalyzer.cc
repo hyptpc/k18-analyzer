@@ -128,7 +128,8 @@ TPCAnalyzer::MakeUpTPCClusters(const TPCHitContainer& hit_cont,
     TVector3 dist2tgt = hit->GetPosition() - TVector3(0., 0., tpc::Z_TARGET);
     Double_t vertical_pathlength =
       padlength*dist2tgt.y()/TMath::Hypot(dist2tgt.x(), dist2tgt.z());
-    max_dy = TMath::Max(max_dy, vertical_pathlength);
+    // Widen only for this seed; do not leave the wider window on max_dy.
+    const Double_t cluster_max_dy = TMath::Max(max_dy, vertical_pathlength);
 #if UseTpcCluster
     for(Int_t j=0; j<nh; ++j){
       if(i==j || joined[j]>0) continue;
@@ -138,7 +139,7 @@ TPCAnalyzer::MakeUpTPCClusters(const TPCHitContainer& hit_cont,
       for(const auto& c_hit: cand_cont){
         Int_t c_row_id = c_hit->GetRow();
         if(tpc::IsClusterable(layer, row_id, c_row_id)
-           && TMath::Abs(thit->GetY() - c_hit->GetY()) < max_dy){
+           && TMath::Abs(thit->GetY() - c_hit->GetY()) < cluster_max_dy){
           cand_cont.push_back(thit);
           joined[j]++;
           break;
