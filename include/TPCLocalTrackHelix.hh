@@ -218,6 +218,11 @@ public:
   static void SetBeamMomentum(Double_t momentum_gev_c);
   static Double_t BeamMomentum();
 
+  /// Expected beam charge (±1) for MarkingBeamTracks. Call when run_num changes.
+  static constexpr Int_t DEFAULT_BEAM_CHARGE = -1;
+  static void SetBeamCharge(Int_t charge);
+  static Int_t BeamCharge();
+
   Bool_t IsBackward();
   void IsMultiLoop();
   void CheckIsAccidental();

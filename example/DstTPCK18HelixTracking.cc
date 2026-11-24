@@ -9,6 +9,7 @@
 #include <TPDGCode.h>
 #include <TVector3.h>
 
+#include "BeamRunCondition.hh"
 #include "CatchSignal.hh"
 #include "ConfMan.hh"
 #include "DCGeomMan.hh"
@@ -60,13 +61,15 @@ namespace
 
     // Helix-track error scaling (TPCLocalTrackHelix ctor)
     "MomResScale", "dZResScale", "PhiResScale",
-    
+
     // Vertex finding (TPCVertex)
     "VertexScanRange",
-    
+
     // Optional parameter (default value is provided in the code)
     // "MaxCenterRowDiffTPC",
     // "BeamLikeMaxAbsDzTPC",  // |dz| threshold for post-fit is_beam tagging (TPCTrackSearch; default 0.05)
+    // "BeamCharge",  // ±1 override for ResolveBeamCondition; else run table / DEFAULT_BEAM_CHARGE
+    // "BeamMom",     // |p| override for ResolveBeamCondition → SetBeamMomentum
   };
 }
 
@@ -989,7 +992,14 @@ dst::DstRead(Long64_t ievent)
   event.clkTpc   = **src.clkTpc;
   HF1("Status", event.status++);
 
-  
+  const ResolvedBeamCondition beam = ResolveBeamCondition(event.runnum);
+  if (beam.ValidMomentum())
+    TPCLocalTrackHelix::SetBeamMomentum(*beam.momentum_gev_c);
+  TPCLocalTrackHelix::SetBeamCharge(
+    BeamChargeWithFallback(event.runnum,
+                           TPCLocalTrackHelix::DEFAULT_BEAM_CHARGE,
+                           "DstTPCK18HelixTracking"));
+
   if (**src.nhTpc == 0) return true;
   HF1("Status", event.status++);
   

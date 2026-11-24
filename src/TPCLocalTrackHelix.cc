@@ -188,6 +188,11 @@ namespace
   Double_t BeamMom = 1.0;
   Bool_t BeamMomSet = false;
 
+  // MarkingBeamTracks(): expected beam charge (±1).
+  // Set via TPCLocalTrackHelix::SetBeamCharge from Dst (run-dependent).
+  Int_t BeamChargeExpected = TPCLocalTrackHelix::DEFAULT_BEAM_CHARGE;
+  Bool_t BeamChargeSet = false;
+
   // p_t band lower edge: tag accidental only if p_t >= BeamMom - BeamMomOffset [GeV/c]
   constexpr Double_t BeamMomOffset = 0.2;
 
@@ -3665,6 +3670,29 @@ Double_t
 TPCLocalTrackHelix::BeamMomentum()
 {
   return BeamMom;
+}
+
+//_____________________________________________________________________________
+void
+TPCLocalTrackHelix::SetBeamCharge(Int_t charge)
+{
+  if (charge != 1 && charge != -1) {
+    spdlog::warn("TPCLocalTrackHelix::SetBeamCharge: invalid charge {:+d}",
+                 charge);
+    return;
+  }
+  if (!BeamChargeSet || BeamChargeExpected != charge) {
+    spdlog::info("TPCLocalTrackHelix::SetBeamCharge: {:+d}", charge);
+  }
+  BeamChargeExpected = charge;
+  BeamChargeSet = true;
+}
+
+//_____________________________________________________________________________
+Int_t
+TPCLocalTrackHelix::BeamCharge()
+{
+  return BeamChargeExpected;
 }
 
 //_____________________________________________________________________________

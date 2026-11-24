@@ -38,6 +38,7 @@ Detailed fitting procedures are explained in the TPCLocalTrack/Helix.
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <type_traits>
 
 #include "ConfMan.hh"
 #include "FieldMan.hh"
@@ -127,6 +128,16 @@ namespace
   {
     return TuneCut("BeamLikeMaxAbsDzTPC", tpc::tuning::kDefaultBeamTagMaxAbsDz);
   }
+
+  // MarkingBeamTracks: |p| band lower edge vs BeamMomentum() [GeV/c].
+  constexpr Double_t BEAM_TAG_MOM_OFFSET_GEV = 0.2;
+
+  // Fragment target-side merge: kink gate (deg / n-sigma). Beam-only G4 study values.
+  constexpr Double_t FRAGMENT_MERGE_KINK_OFFSET_XZ_DEG = 1.76;
+  constexpr Double_t FRAGMENT_MERGE_KINK_OFFSET_YZ_DEG = 0.16;
+  constexpr Double_t FRAGMENT_MERGE_KINK_SIGMA_XZ_DEG = 2.01;
+  constexpr Double_t FRAGMENT_MERGE_KINK_SIGMA_YZ_DEG = 1.77;
+  constexpr Double_t FRAGMENT_MERGE_KINK_MAX_NSIGMA = 2.0;
 
   // Min helix radius [mm] to accept linear->helix conversion (HighMomHelixTrackSearch).
   // At B = 1 T, 200 mm corresponds to pT ~ 60 MeV/c (pT = 0.3 * B[T] * R[m]).
@@ -686,6 +697,80 @@ namespace
   }
 
   //_____________________________________________________________________________
+  // Beam split at the target continues straight; a scatter bends.
+  // Compare a's helix direction at the target with a straight-line fit of b's hits.
+  template <typename T>
+  Bool_t
+  IsStraightContinuation(const T* a, const T* b)
+  {
+    if constexpr (std::is_same_v<T, TPCLocalTrackHelix>) {
+      const Double_t par[5] = {
+        a->Getcx(), a->Getcy(), a->Getz0(), a->Getr(), a->Getdz()
+      };
+      const TVector3 da =
+        a->CalcHelixMom(par, TMath::ATan2(-a->Getcy(), -a->Getcx()));
+      Double_t sz = 0., szz = 0., sx = 0., sxz = 0., sy = 0., syz = 0.;
+      const Int_t n = b->GetNHit();
+      for (Int_t i = 0; i < n; ++i) {
+        const TVector3 p = b->GetHit(i)->GetLocalHitPos();
+        sz += p.z();
+        szz += p.z() * p.z();
+        sx += p.x();
+        sxz += p.x() * p.z();
+        sy += p.y();
+        syz += p.y() * p.z();
+      }
+      const Double_t den = n * szz - sz * sz;
+      if (n < 2 || den == 0. || da.z() == 0.) return false;
+      const Double_t bx = (n * sxz - sx * sz) / den;
+      const Double_t by = (n * syz - sy * sz) / den;
+      const Double_t kxz =
+        TMath::RadToDeg() * (TMath::ATan(da.x() / da.z()) - TMath::ATan(bx));
+      const Double_t kyz =
+        TMath::RadToDeg() * (TMath::ATan(da.y() / da.z()) - TMath::ATan(by));
+      const Double_t rx =
+        (kxz - FRAGMENT_MERGE_KINK_OFFSET_XZ_DEG) / FRAGMENT_MERGE_KINK_SIGMA_XZ_DEG;
+      const Double_t ry =
+        (kyz - FRAGMENT_MERGE_KINK_OFFSET_YZ_DEG) / FRAGMENT_MERGE_KINK_SIGMA_YZ_DEG;
+      return rx * rx + ry * ry
+             < FRAGMENT_MERGE_KINK_MAX_NSIGMA * FRAGMENT_MERGE_KINK_MAX_NSIGMA;
+    }
+    return true;
+  }
+
+  //_____________________________________________________________________________
+  template <typename T>
+  Bool_t
+  PassesTargetCylinder(const T* track)
+  {
+    return tpc::IsInsideTargetCylinder(
+      track->GetClosestDistVect() + TVector3(0., 0., tpc::Z_TARGET));
+  }
+
+  //_____________________________________________________________________________
+  template <typename T>
+  Bool_t
+  HasHitDownstreamOfTarget(const T* track)
+  {
+    for (Int_t i = 0; i < track->GetNHit(); ++i) {
+      if (track->GetHit(i)->GetLocalHitPos().z() > tpc::Z_TARGET) return true;
+    }
+    return false;
+  }
+
+  //_____________________________________________________________________________
+  template <typename T>
+  Bool_t
+  HasBeamLikeMomentum(const T* track)
+  {
+    if constexpr (std::is_same_v<T, TPCLocalTrackHelix>) {
+      return track->GetMom0().Mag()
+             >= TPCLocalTrackHelix::BeamMomentum() - BEAM_TAG_MOM_OFFSET_GEV;
+    }
+    return true;
+  }
+
+  //_____________________________________________________________________________
   template <typename T> void
   MarkingBeamTracks(std::vector<T*>& TrackCont)
   {
@@ -696,8 +781,10 @@ namespace
 
     for(auto& track: TrackCont){
       if(!track || track->GetIsBeam()==1 || track->GetIsK18()==1) continue;
-      if(track->GetCharge() < 0 &&
-         TMath::Abs(track->Getdz()) < max_abs_dz){
+      if(track->GetCharge() == TPCLocalTrackHelix::BeamCharge() &&
+         TMath::Abs(track->Getdz()) < max_abs_dz &&
+         (HasBeamLikeMomentum(track) || !HasHitDownstreamOfTarget(track)) &&
+         !(HasHitDownstreamOfTarget(track) && PassesTargetCylinder(track))){
         track->SetIsBeam(1);
       }
     }
@@ -1276,7 +1363,8 @@ namespace
             merged_track->CalculateExclusive();
           }
           if (merged_track->GetNHit() > parent->GetNHit() &&
-              merged_track->GetChiSquare() < beam_extension_cuts.max_chi2_ndf) {
+              merged_track->GetChiSquare() < beam_extension_cuts.max_chi2_ndf &&
+              IsStraightContinuation(parent, fragment)) {
             candidates.push_back(id1);
             candidates.push_back(id2);
             break;
