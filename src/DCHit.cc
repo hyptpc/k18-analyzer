@@ -203,13 +203,13 @@ DCHit::CalcDCObservables()
     gTdc.GetTime(detector_id, m_plane, m_wire, l, ctime);
     Double_t dt = ctime;
     Double_t dl = qnan;
-    gDrift.CalcDrift(m_raw_hit->DetectorName(),
-                     m_plane, m_wire, ctime, dt, dl);
+    const Bool_t dl_is_good = gDrift.CalcDrift(m_raw_hit->DetectorName(),
+                                               m_plane, m_wire, ctime, dt, dl);
+    if (!dl_is_good) dl = qnan;
     Double_t ctime_trailing = qnan;
     gTdc.GetTime(detector_id, m_plane, m_wire, buf, ctime_trailing);
     // Double_t tot = ctime - ctime_trailing;
     Double_t tot = l - buf;
-    Bool_t dl_is_good = true;
     if(!SelectTDC1st){
       SetDCData(dt, dl, tot, false, dl_is_good);
     }else if(dl_is_good){

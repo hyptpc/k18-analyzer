@@ -123,6 +123,13 @@ DCDriftParamMan::CalcDrift(const TString& detector_name, Int_t plane_id,
   auto g1 = GetParameter(detector_name, plane_id, (Int_t)wire_id);
   if (!g1) return false;
   dt = ctime;
+  const Int_t n = g1->GetN();
+  if (n < 2) return false;
+  const Double_t* x = g1->GetX();
+  const Double_t t_min = TMath::MinElement(n, x);
+  const Double_t t_max = TMath::MaxElement(n, x);
+  // Reject times outside the adopted X-T graph domain (no clamp / no Eval).
+  if (!(dt >= t_min && dt <= t_max)) return false;
   dl = g1->Eval(dt, nullptr, "S");
   return true;
 }
