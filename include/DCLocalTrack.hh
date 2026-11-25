@@ -134,8 +134,8 @@ DCLocalTrack::ClassName()
 }
 
 //_____________________________________________________________________________
-// Prefer more hits; same N by lower chi2. For |ΔN|==1, keep the higher-N
-// track if its chi2 excess is within 3/(N_high-4). Equals are false.
+// For adjacent valid hit counts, preserve the 3/(Nhit-4) reduced-chi2 tolerance.
+// Its cumulative form gives one transitive merit for wider hit-count differences.
 struct DCLTrackComp
 {
   Bool_t operator()(const DCLocalTrack * const p1,
@@ -150,22 +150,29 @@ struct DCLTrackComp
       if (!fin1)
         return false;
 
-      if (n1 > n2+1)
-        return true;
-      if (n2 > n1+1)
-        return false;
-      if (n1 <= 4 || n2 <= 4) {
+      const Bool_t valid_ndf1 = n1 > 4;
+      const Bool_t valid_ndf2 = n2 > 4;
+      if (valid_ndf1 != valid_ndf2)
+        return valid_ndf1;
+      if (!valid_ndf1) {
         if (n1 != n2)
-          return (n1 > n2);
-        return (chi1 < chi2);
+          return n1 > n2;
+        return chi1 < chi2;
       }
-      if (n1 == n2)
-        return (chi1 < chi2);
 
-      // |ΔN|==1: decide only from the higher-N side (avoids mutual true)
-      if (n1 > n2)
-        return (chi1 - chi2 <= 3. / (n1 - 4));
-      return !(chi2 - chi1 <= 3. / (n2 - 4));
+      const auto merit = [](Int_t nhit, Double_t chi2_ndf) {
+        long double accumulated_tolerance = 0.;
+        for (Int_t ndf = 1; ndf <= nhit - 4; ++ndf)
+          accumulated_tolerance += 3.L / ndf;
+        return static_cast<long double>(chi2_ndf) - accumulated_tolerance;
+      };
+      const long double merit1 = merit(n1, chi1);
+      const long double merit2 = merit(n2, chi2);
+      if (merit1 != merit2)
+        return merit1 < merit2;
+      if (n1 != n2)
+        return n1 > n2;
+      return chi1 < chi2;
     }
 };
 
