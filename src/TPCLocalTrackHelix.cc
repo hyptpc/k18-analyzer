@@ -3180,9 +3180,10 @@ TPCLocalTrackHelix::IsBackward()
   if(extrap_point_x > BackwardMaxAbsX) return false;
 
   // Tag straight accidental-beam backward tracks (eases helix fit).
+  // start/end are detector-frame (GlobalPosition); IsBeamLikeHit expects the same.
   if(TMath::Abs(m_dz) < BeamLikeMaxAbsDz &&
-     IsBeamLikeHit(GlobalToLocal(start_point)) &&
-     IsBeamLikeHit(GlobalToLocal(end_point)))
+     IsBeamLikeHit(start_point) &&
+     IsBeamLikeHit(end_point))
     SetIsBeam();
 
   return true;
