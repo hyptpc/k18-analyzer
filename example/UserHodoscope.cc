@@ -243,6 +243,7 @@ ProcessNormal()
       tdc_u[n].push_back(hit->GetArrayTdcUp());
       tdc_d[n].push_back(hit->GetArrayTdcDown());
       tdc_s[n].push_back(hit->GetArrayTdcExtra());
+      if(ihodo == kSCH) trailing_u[n].push_back(hit->GetArrayTdcTrailing(0));
       // hit->Print();
     }
   }
@@ -411,6 +412,7 @@ ConfMan::InitializeHistograms()
   tree->Branch("bht_tdc_d", &tdc_d["BHT"]);
   tree->Branch("bht_trailing_u", &trailing_u["BHT"]);
   tree->Branch("bht_trailing_d", &trailing_d["BHT"]);
+  tree->Branch("sch_trailing_u", &trailing_u["SCH"]);
 
   for(Int_t ihodo=kBH2; ihodo<kNumHodo; ++ihodo){
 #if JPARC2025Nov
