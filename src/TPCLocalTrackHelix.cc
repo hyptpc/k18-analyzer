@@ -3634,14 +3634,27 @@ TPCLocalTrackHelix::RecalcTrack()
   if (m_hit_array.empty() || m_hit_t.empty()) {
     return;
   }
+  // Angle range from all hit thetas, not array endpoints (order-independent).
+  for (std::size_t i = 0; i < m_hit_t.size(); ++i) {
+    if (!TMath::Finite(m_hit_t[i]))
+      return;
+  }
   Double_t par[5] = {m_cx, m_cy, m_z0, m_r, m_dz};
   m_is_theta_calculated = true;
   m_is_calculated = false;
   m_mom0 = CalcHelixMom(par, 0.);
   Calculate();
   m_is_fitted = true;
-  m_min_t = m_hit_t[0];
-  m_max_t = m_hit_t[m_hit_t.size() - 1];
+  Double_t min_t = m_hit_t[0];
+  Double_t max_t = m_hit_t[0];
+  for (std::size_t i = 1; i < m_hit_t.size(); ++i) {
+    if (m_hit_t[i] < min_t)
+      min_t = m_hit_t[i];
+    if (m_hit_t[i] > max_t)
+      max_t = m_hit_t[i];
+  }
+  m_min_t = min_t;
+  m_max_t = max_t;
   CalcClosestDistTgt();
   const Double_t dtheta = m_max_t - m_min_t;
   m_path = dtheta * TMath::Hypot(m_r, m_r * m_dz);
