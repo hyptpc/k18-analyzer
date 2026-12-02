@@ -3070,7 +3070,26 @@ TPCLocalTrackHelix::SortHitOrder()
   for(std::size_t i=0; i<m_hit_t.size(); ++i){
     m_hit_order.push_back(i);
   }
-  for(std::size_t i=0; i<m_hit_order.size(); ++i){
+  // Exact equal CompareTheta keys: repeat N sorts (legacy order).
+  // Unique keys: one sort is enough.
+  const std::size_t n = m_hit_order.size();
+  Bool_t has_tied_theta = false;
+  if(gHelixTheta.size() >= n){
+    for(std::size_t i = 0; i < n && !has_tied_theta; ++i){
+      for(std::size_t j = i + 1; j < n; ++j){
+        if(gHelixTheta[i] == gHelixTheta[j]){
+          has_tied_theta = true;
+          break;
+        }
+      }
+    }
+  }
+  if(has_tied_theta){
+    for(std::size_t i = 0; i < n; ++i){
+      std::sort(m_hit_order.begin(), m_hit_order.end(), CompareTheta);
+    }
+  }
+  else{
     std::sort(m_hit_order.begin(), m_hit_order.end(), CompareTheta);
   }
 }
