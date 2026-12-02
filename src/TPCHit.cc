@@ -307,8 +307,10 @@ TPCHit::DoFit()
   m_pad = tpc::GetPadId(m_layer, m_row);
   static TCanvas c1("c"+FUNC_NAME, FUNC_NAME, 800, 600);
   c1.cd();
+#if FitPedestal
   TH1D h1(FUNC_NAME+"-h1", "Pedestal",
           MaxADC, 0, MaxADC);
+#endif
   TH1D h2(FUNC_NAME+"-h2",
           Form("Layer#%d Row#%d;Time Bucket;ADC",
                m_layer, m_row),
@@ -318,7 +320,9 @@ TPCHit::DoFit()
     Double_t adc = m_rhit->Fadc().at(i);
     if(i < MinTimeBucket || MaxTimeBucket < i)
       continue;
+#if FitPedestal
     h1.Fill(adc);
+#endif
     // if(adc < 4075){
     h2.SetBinContent(tb, adc);
     // h2.SetBinError(tb, 1);
@@ -500,20 +504,22 @@ TPCHit::DoFit()
 #if UseMultiGumbel
     Double_t time[n_peaks];
     Double_t de[n_peaks];
-    TString func;
     for(Int_t i=0; i<n_peaks; ++i){
       time[i] = sorted_x_peaks[i];
       de[i] = h2.GetBinContent(h2.FindBin(time[i])) - m_pedestal;
-      if(i!=0)
-	func += "+";
-      func += "["+std::to_string(i*3)+"]";
-      func += "*exp(-(x-["+std::to_string(i*3+1)+"])";
-      func += "/["+std::to_string(i*3+2)+"])";
-      func += "*exp(-exp(-(x-["+std::to_string(i*3+1)+"])/["+std::to_string(i*3+2)+"]))";
     }
-    func += "+["+std::to_string(n_peaks*3)+"]";
-    TF1 f1("f1", func,
-	   0, NumOfTimeBucket);
+    // [0]*exp(-(x-[1])/[2])*exp(-exp(-(x-[1])/[2])) + ... + [3n]
+    const Int_t npk = n_peaks;
+    TF1 f1("f1", [npk](Double_t *xx, Double_t *p){
+        const Double_t x = xx[0];
+        Double_t e = TMath::Exp(-(x-p[1])/p[2]);
+        Double_t sum = p[0]*e*TMath::Exp(-e);
+        for(Int_t k=1; k<npk; ++k){
+          e = TMath::Exp(-(x-p[k*3+1])/p[k*3+2]);
+          sum = sum + p[k*3]*e*TMath::Exp(-e);
+        }
+        return sum + p[npk*3];
+      }, 0, NumOfTimeBucket, 3*n_peaks+1);
     for(Int_t i=0; i<n_peaks; ++i){
       f1.SetParameter(i*3, de[i]);
       f1.SetParameter(i*3+1, time[i]);

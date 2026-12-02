@@ -63,6 +63,7 @@ TPCEventAnalyzer::TPCRawHit(const TPCRawData& TPCrawData, int event_number)
   static const Int_t MaxTimeBucket = gUser.GetParameter("TimeBucketTPC", 1);
   (void)MinTimeBucket;
   (void)MaxTimeBucket;
+  auto h_fadc_before = gDirectory->Get<TH2>("TPC_FADC_Before");
   Int_t npadTpc_raw = 0;
   for(Int_t layer=0; layer<NumOfLayersTPC; ++layer){
     auto hc = TPCrawData.GetTPCRawHits(layer);
@@ -83,6 +84,12 @@ TPCEventAnalyzer::TPCRawHit(const TPCRawData& TPCrawData, int event_number)
       HF1("TPC_FADC_RMS", rms);
       HF1("TPC_FADC_LocMax", loc_max);
       HF1("TPC_FADC_Min", min_adc);
+
+      if(h_fadc_before){
+        const auto& fadc = rhit->Fadc();
+        for(Int_t tb = 0, ntb = fadc.size(); tb < ntb; ++tb)
+          h_fadc_before->Fill(tb, fadc.at(tb));
+      }
 
       //Check Threshold
       double min_max = HG2Poly("TPC_Raw_Max_Poly",padid+1);
@@ -145,6 +152,7 @@ TPCEventAnalyzer::TPCBaselineHit(const TPCRawData &TPCrawData){
 Int_t
 TPCEventAnalyzer::TPCCorHit(const TPCRawData &TPCrawData){
   static const Int_t NumOfTimeBucket = gUser.GetParameter("NumOfTimeBucket");
+  auto h_fadc_after = gDirectory->Get<TH2>("TPC_FADC_After");
 #if 0
   int total_hist = gUser.GetParameter("FADCHistogramNum");
   int pads_per_hist = (NumOfPadTPC + total_hist - 1) / total_hist;
@@ -176,6 +184,12 @@ TPCEventAnalyzer::TPCCorHit(const TPCRawData &TPCrawData){
       HF1("TPC_FADC_Baseline_p0", pars.at(0));
       HF1("TPC_FADC_Baseline_p1", pars.at(1));
       HF1("TPC_FADC_Baseline_p2", pars.at(2));
+
+      if(h_fadc_after){
+        const auto& fadc = rhit->Fadc();
+        for(Int_t tb = 0, ntb = fadc.size(); tb < ntb; ++tb)
+          h_fadc_after->Fill(tb, fadc.at(tb));
+      }
 
       //Check Threshold
       double min_max = HG2Poly("TPC_Cor_Max_Poly",padid+1); 

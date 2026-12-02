@@ -5,6 +5,8 @@
 
 #include <iomanip>
 #include <stdexcept>
+#include <unordered_map>
+#include <vector>
 
 #include <TApplication.h>
 #include <TCanvas.h>
@@ -270,7 +272,20 @@ inline Double_t
 HG2Poly(const TString& name, Int_t bin)
 {
   auto h1 = gDirectory->Get<TH2Poly>(name);
-  if(h1)return h1->GetBinContent(bin);
+  if(h1){
+    static std::unordered_map<const TH2Poly*, std::vector<TH2PolyBin*>> bin_cache;
+    TList *bins = h1->GetBins();
+    const Int_t nbins = bins ? bins->GetSize() : 0;
+    if(bin >= 1 && bin <= nbins && nbins == h1->GetNumberOfBins()){
+      auto& v = bin_cache[h1];
+      if(static_cast<Int_t>(v.size()) != nbins){
+        v.clear(); v.reserve(nbins);
+        for(TObject *o : *bins) v.push_back(static_cast<TH2PolyBin*>(o));
+      }
+      return v[bin-1]->GetContent();
+    }
+    return h1->GetBinContent(bin);
+  }
 #if NoExist
   else throw Exception(Form("HG2Poly() %s does not exist", name.Data()));
 #endif
