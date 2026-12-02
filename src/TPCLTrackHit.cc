@@ -183,15 +183,15 @@ TPCLTrackHit::GetLocalCalPosHelixExclusive() const
 TVector3
 TPCLTrackHit::GetMomentumHelix(Double_t charge) const
 {
-  TVector3 pos(-m_cal_pos.X(),
-   	       m_cal_pos.Z() - tpc::Z_TARGET,
-   	       m_cal_pos.Y());
-
   const Double_t dMagneticField = hs_field::TPCField();
 
-  Double_t t = (pos.Z()-m_z0)/(m_r*m_dz);
+  // Use stored Helix angle; do not invert from z via r*dz (unstable at dz~0).
+  const Double_t t = m_t;
+  if (!TMath::Finite(t) || !TMath::Finite(m_r) || !TMath::Finite(m_dz) ||
+      !TMath::Finite(dMagneticField)) {
+    return TVector3(TMath::QuietNaN(), TMath::QuietNaN(), TMath::QuietNaN());
+  }
   Double_t pt = TMath::Abs(m_r)*(tpc::C_LIGHT*dMagneticField); // MeV/c
-  //From here!!!!
   Double_t tmp_px = pt*(-1.*TMath::Sin(t));
   Double_t tmp_py = pt*(TMath::Cos(t));
   Double_t tmp_pz = pt*(m_dz);
