@@ -11,10 +11,12 @@
 #include "FuncName.hh"
 #include "S2sFieldMap.hh"
 #include "ConfMan.hh"
+#include "UserParamMan.hh"
 
 namespace
 {
 const auto& gConf = ConfMan::GetInstance();
+const auto& gUser = UserParamMan::GetInstance();
 const auto& valueNMR  = ConfMan::Get<Double_t>("FLDNMR");
 const auto& valueCalc = ConfMan::Get<Double_t>("FLDCALC");
 const Double_t valueHSHall = hs_field::kHall;
@@ -35,7 +37,43 @@ hs_field::IsOn()
 Double_t
 hs_field::TPCField()
 {
-  static const Double_t field = IsOn() ? kCalib*kHall/kCalc : 0.;
+  // Default: hardcoded kCalib*kHall/kCalc. With UserParam HSFieldFromConf=1,
+  // use conf HSFLDCALIB in place of kCalib (Hall/Calc stay hardcoded).
+  static const Double_t field = []() -> Double_t {
+    if (!IsOn())
+      return 0.;
+
+    const Double_t hardcoded = kCalib * kHall / kCalc;
+    const Bool_t from_conf =
+      gUser.IsReady()
+      && gUser.Has("HSFieldFromConf")
+      && gUser.GetParameter("HSFieldFromConf") == 1.;
+
+    if (!from_conf) {
+      hddaq::cout << "[hs_field::TPCField()]"
+                  << " Helix B = " << hardcoded
+                  << " T (hardcoded kCalib*kHall/kCalc; HSFieldFromConf off)"
+                  << std::endl;
+      return hardcoded;
+    }
+
+    if (!gConf.HasKey("HSFLDCALIB")) {
+      hddaq::cerr << "[hs_field::TPCField()]"
+                  << " HSFieldFromConf=1 but HSFLDCALIB missing;"
+                  << " falling back to hardcoded B = " << hardcoded << " T"
+                  << std::endl;
+      return hardcoded;
+    }
+
+    const Double_t calib = ConfMan::Get<Double_t>("HSFLDCALIB");
+    const Double_t from_hsfld = calib * kHall / kCalc;
+    hddaq::cout << "[hs_field::TPCField()]"
+                << " Helix B = " << from_hsfld
+                << " T (HSFLDCALIB=" << calib
+                << " * kHall/kCalc; HSFieldFromConf=1)"
+                << std::endl;
+    return from_hsfld;
+  }();
   return field;
 }
 
