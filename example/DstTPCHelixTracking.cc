@@ -192,6 +192,13 @@ struct Event
   std::vector<std::vector<Double_t>> residual_x;
   std::vector<std::vector<Double_t>> residual_y;
   std::vector<std::vector<Double_t>> residual_z;
+  std::vector<std::vector<Double_t>> resolution_x;
+  std::vector<std::vector<Double_t>> resolution_y;
+  std::vector<std::vector<Double_t>> resolution_z;
+  std::vector<std::vector<Double_t>> hit_order;
+  std::vector<std::vector<Double_t>> is_good_for_tracking;
+  std::vector<std::vector<Double_t>> hit_pad;
+  std::vector<std::vector<Double_t>> hit_row;
   std::vector<std::vector<Double_t>> helix_t;
   std::vector<std::vector<Double_t>> pathhit;
   std::vector<std::vector<Double_t>> pathhit_cor;
@@ -284,7 +291,9 @@ struct Event
       closeDistTpc, vtxTpc, vtyTpc, vtzTpc, mom_vtx, mom_vty, mom_vtz,
       pair_charge, pair_pid, pair_is_beam, pair_is_accidental, pair_is_k18,
       
-      hitlayer, hitpos_x, hitpos_y, hitpos_z, calpos_x, calpos_y, calpos_z, residual, residual_x, residual_y, residual_z, helix_t,
+      hitlayer, hitpos_x, hitpos_y, hitpos_z, calpos_x, calpos_y, calpos_z, residual, residual_x, residual_y, residual_z,
+      resolution_x, resolution_y, resolution_z,
+      hit_order, is_good_for_tracking, hit_pad, hit_row, helix_t,
 
       pathhit, pathhit_cor, theta_diff, track_cluster_de, track_cluster_size, track_cluster_mrow, track_cluster_de_center, track_cluster_x_center, track_cluster_y_center, track_cluster_z_center, track_cluster_row_center
     );
@@ -347,7 +356,9 @@ struct Event
       closeDistTpc, vtxTpc, vtyTpc, vtzTpc, mom_vtx, mom_vty, mom_vtz,
       pair_charge, pair_pid, pair_is_beam, pair_is_accidental, pair_is_k18,
       
-      hitlayer, hitpos_x, hitpos_y, hitpos_z, calpos_x, calpos_y, calpos_z, residual, residual_x, residual_y, residual_z, helix_t,
+      hitlayer, hitpos_x, hitpos_y, hitpos_z, calpos_x, calpos_y, calpos_z, residual, residual_x, residual_y, residual_z,
+      resolution_x, resolution_y, resolution_z,
+      hit_order, is_good_for_tracking, hit_pad, hit_row, helix_t,
 
       pathhit, pathhit_cor, theta_diff, track_cluster_de, track_cluster_size, track_cluster_mrow, track_cluster_de_center, track_cluster_x_center, track_cluster_y_center, track_cluster_z_center, track_cluster_row_center
     );
@@ -355,7 +366,9 @@ struct Event
 
   void resizeTrackHits(Int_t it, Int_t nh) {
     dst::resize_all(nh,
-      hitlayer[it], hitpos_x[it], hitpos_y[it], hitpos_z[it], calpos_x[it], calpos_y[it], calpos_z[it], residual[it], residual_x[it], residual_y[it], residual_z[it], helix_t[it],
+      hitlayer[it], hitpos_x[it], hitpos_y[it], hitpos_z[it], calpos_x[it], calpos_y[it], calpos_z[it], residual[it], residual_x[it], residual_y[it], residual_z[it],
+      resolution_x[it], resolution_y[it], resolution_z[it],
+      hit_order[it], is_good_for_tracking[it], hit_pad[it], hit_row[it], helix_t[it],
 
       pathhit[it], pathhit_cor[it], theta_diff[it], track_cluster_de[it], track_cluster_size[it], track_cluster_mrow[it], track_cluster_de_center[it], track_cluster_x_center[it], track_cluster_y_center[it], track_cluster_z_center[it], track_cluster_row_center[it]
     );
@@ -655,7 +668,34 @@ namespace
       event.residual_x[it][ih] = residual_vec.x();
       event.residual_y[it][ih] = residual_vec.y();
       event.residual_z[it][ih] = residual_vec.z();
+      const TVector3& res_vect = hit->GetResolutionVect();
+      event.resolution_x[it][ih] = res_vect.x();
+      event.resolution_y[it][ih] = res_vect.y();
+      event.resolution_z[it][ih] = res_vect.z();
+      event.hit_order[it][ih] = -1;
+      event.is_good_for_tracking[it][ih] = hit->IsGoodForTracking() ? 1.0 : 0.0;
+      if (cl_hit) {
+        event.hit_pad[it][ih] = static_cast<Double_t>(cl_hit->GetPad());
+        // Track TPCHit often has unset row; use cluster-center row when needed.
+        const Int_t hit_row_val = cl_hit->GetRow();
+        event.hit_row[it][ih] = static_cast<Double_t>(
+          (hit_row_val >= 0) ? hit_row_val : center_row
+        );
+      } else {
+        event.hit_pad[it][ih] = -1;
+        event.hit_row[it][ih] = -1;
+      }
       event.helix_t[it][ih] = t_cal;
+    }
+
+    for (Int_t order_k = 0; order_k < n_hits; ++order_k) {
+      TPCLTrackHit* ordered_hit = helix_track->GetHitInOrder(order_k);
+      if (!ordered_hit) continue;
+      for (Int_t ih = 0; ih < n_hits; ++ih) {
+        if (helix_track->GetHit(ih) != ordered_hit) continue;
+        event.hit_order[it][ih] = static_cast<Double_t>(order_k);
+        break;
+      }
     }
 
     // Track-level integrals and dE/dx summary.
@@ -1120,6 +1160,13 @@ ConfMan::InitializeHistograms()
   tree->Branch( "residual_x", &event.residual_x );
   tree->Branch( "residual_y", &event.residual_y );
   tree->Branch( "residual_z", &event.residual_z );
+  tree->Branch( "resolution_x", &event.resolution_x );
+  tree->Branch( "resolution_y", &event.resolution_y );
+  tree->Branch( "resolution_z", &event.resolution_z );
+  tree->Branch( "hit_order", &event.hit_order );
+  tree->Branch( "is_good_for_tracking", &event.is_good_for_tracking );
+  tree->Branch( "hit_pad", &event.hit_pad );
+  tree->Branch( "hit_row", &event.hit_row );
   tree->Branch( "helix_t", &event.helix_t );
   tree->Branch( "theta_diff", &event.theta_diff);
   tree->Branch( "pathhit", &event.pathhit);
