@@ -72,13 +72,13 @@ Bool_t IsInvalidVector(const TVector3& v)
 
 //_____________________________________________________________________________
 HSTrack::HSTrack(Double_t xout, Double_t yout,
-                 Double_t uout, Double_t vout, Double_t p)
+                 Double_t uout, Double_t vout, Double_t start_z, Double_t p)
   : m_xout(xout),
     m_yout(yout),
     m_uout(uout),
     m_vout(vout),
     m_momentum(p),
-    m_start_z(DefaultStartZ()),
+    m_start_z(start_z),
     m_charge(-1),
     m_status(kInit),
     m_dense_target_vp(false),
@@ -114,9 +114,8 @@ HSTrack::GlobalToHypTPC(
     v_local = dir_local.y() / dir_local.z();
   }
 
-  HSTrack hs(pos_local.x(), pos_local.y(), u_local, v_local, p);
-  hs.SetStartZ(pos_local.z());
-  return hs;
+  return HSTrack(pos_local.x(), pos_local.y(), u_local, v_local,
+                 pos_local.z(), p);
 }
 
 //_____________________________________________________________________________
@@ -172,7 +171,7 @@ HSTrack::Propagate()
   }
 
   const auto& planes = ActiveVPZPlanes();
-  // Start at (x,y,u,v) on m_start_z (default VO ≈ -1300 mm).
+  // Start at (x,y,u,v) on m_start_z (HypTPC frame; K18 VO is at -1149.7).
   const RKCordParameter ini(m_xout, m_yout, m_start_z, m_uout, m_vout,
                             kShsMapChargeSign * static_cast<Double_t>(m_charge)
                               / m_momentum);

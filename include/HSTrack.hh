@@ -20,11 +20,10 @@ public:
     nStatus
   };
 
-  HSTrack(Double_t xout, Double_t yout,
-          Double_t uout, Double_t vout, Double_t p);
 
-  // Global exit (x,y,u,v at z) → HypTPC-local HSTrack for RK.
-  // Uses DCGEO HypTPC via Global2LocalPos/Dir; StartZ = local z of the exit.
+  HSTrack(Double_t xout, Double_t yout,
+          Double_t uout, Double_t vout, Double_t start_z, Double_t p);
+
   static HSTrack GlobalToHypTPC(Double_t x_global, Double_t y_global,
                                 Double_t u_global, Double_t v_global,
                                 Double_t z_global, Double_t p);
@@ -34,10 +33,7 @@ public:
   void EnableDenseTargetVP(Bool_t enable = true) { m_dense_target_vp = enable; }
   Bool_t DenseTargetVP() const { return m_dense_target_vp; }
 
-  // RK start z [mm]. Default is DefaultStartZ() (-1300). Constructor (x,y,u,v)
-  // are interpreted at this plane.
-  static Double_t DefaultStartZ() { return -1300.; }
-  void SetStartZ(Double_t z) { m_start_z = z; }
+  // RK start z in the HypTPC frame [mm]; constructor (x,y,u,v) are at this plane.
   Double_t StartZ() const { return m_start_z; }
 
   // Beam charge (±1). Default -1. q = kShsMapChargeSign * charge / p in Propagate.

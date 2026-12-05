@@ -13,6 +13,7 @@
 #include <TMath.h>
 #include <TVector3.h>
 
+#include "BH2Hit.hh"
 #include "ConfMan.hh"
 #include "DCAnalyzer.hh"
 #include "DCDriftParamMan.hh"
@@ -25,11 +26,19 @@
 #include "DCTdcCalibMan.hh"
 #include "DetectorID.hh"
 #include "EventAnalyzer.hh"
+#include "FiberHit.hh"
 #include "FieldMan.hh"
 #include "HSTrack.hh"
 #include "HistTools.hh"
+#include "HodoAnalyzer.hh"
+#include "HodoHit.hh"
+#include "HodoParamMan.hh"
+#include "HodoPHCMan.hh"
+#include "HodoRawHit.hh"
 #include "RawData.hh"
 #include "RootHelper.hh"
+#include "RungeKuttaUtilities.hh"
+#include "ThreeVector.hh"
 #include "TransferMatrixMan.hh"
 #include "UserParamMan.hh"
 
@@ -61,6 +70,86 @@ const Double_t kZVI = 0.;
 const Double_t kZVO = -1299.815;
 // max local tracks per side used in the combinatorial fit
 const Int_t    kMaxNTrack = 10;
+// BH2 segment geometry (BH2SegCenter, BH2SegWidth): DetectorID.hh.
+// A track matches a slab if |x - center| < width/2 + kBh2XMargin and
+// |y| < kBh2YHalf at the BH2 z (x, y relative to the DCGEO BH2 center).
+const Double_t kBh2XMargin = 1.0;
+const Double_t kBh2XAcc    = BH2SegWidth/2. + kBh2XMargin;
+const Double_t kBh2YHalf   = 50.0;
+const Double_t kNoMatchDx  = -9999.;
+// BAC aerogel radiator full size (x, y) [mm], DetSize_E72_0 BacRadiator;
+// the BH2 and BAC centers (x, z) come from DCGEO
+const Double_t kBacXSize  = 115.0;
+const Double_t kBacYSize  = 115.0;
+
+// RK through the SHS field map, as in HSTrack: the map and RK work in the
+// HypTPC frame, the K18 fit in the DCGEO global (FF) frame
+const Double_t kRKStepZ = 10.;  // [mm]
+const Int_t    kRKMaxStep = 1000;
+// RK q = kShsMapChargeSign * charge / p (same convention as HSTrack)
+const Double_t kShsMapChargeSign = -1.;
+
+// RK-propagate the fitted VO state (global frame, z = kZVO) through the SHS
+// field to each global z in zGlobal (ascending), returning global positions.
+// False if a plane is not reached.
+Bool_t
+PropagateToPlanes(const Double_t vo[4], Double_t p, Int_t charge,
+                  const std::vector<Double_t>& zGlobal,
+                  std::vector<ThreeVector>& posGlobal)
+{
+  posGlobal.assign(zGlobal.size(),
+                   ThreeVector(TMath::QuietNaN(), TMath::QuietNaN(),
+                               TMath::QuietNaN()));
+  if(p <= 0. || (charge != 1 && charge != -1)) return false;
+  const ThreeVector pos0 =
+    gGeom.Global2LocalPos("HypTPC", ThreeVector(vo[0], vo[2], kZVO));
+  const ThreeVector dir0 =
+    gGeom.Global2LocalDir("HypTPC", ThreeVector(vo[1], vo[3], 1.));
+  if(TMath::Abs(dir0.z()) < 1.e-12) return false;
+  std::vector<Double_t> zLocal;
+  for(const auto& z : zGlobal)
+    zLocal.push_back(gGeom.Global2LocalPos("HypTPC",
+                                           ThreeVector(0., 0., z)).z());
+  const RKCordParameter ini(pos0, dir0.x()/dir0.z(), dir0.y()/dir0.z(),
+                            kShsMapChargeSign*charge/p);
+  RKTrajectoryPoint prev(ini,
+                         1., 0., 0., 0., 0.,
+                         0., 1., 0., 0., 0.,
+                         0., 0., 1., 0., 0.,
+                         0., 0., 0., 1., 0.,
+                         0.);
+  std::size_t ip = 0;
+  for(Int_t istep=0; istep<kRKMaxStep && ip<zLocal.size(); ++istep){
+    const RKTrajectoryPoint next = RK::PropagateOnce(kRKStepZ, prev);
+    const ThreeVector pos1 = prev.PositionInGlobal();
+    const ThreeVector pos2 = next.PositionInGlobal();
+    while(ip<zLocal.size() &&
+          (pos1.z() - zLocal[ip])*(pos2.z() - zLocal[ip]) <= 0.){
+      const Double_t denom = pos2.z() - pos1.z();
+      if(TMath::Abs(denom) < 1.e-9) break;
+      const Double_t f = (zLocal[ip] - pos1.z())/denom;
+      ThreeVector pos = pos1 + f*(pos2 - pos1);
+      pos.SetZ(zLocal[ip]);
+      posGlobal[ip] = gGeom.Local2GlobalPos("HypTPC", pos);
+      ++ip;
+    }
+    prev = next;
+  }
+  return ip == zLocal.size();
+}
+
+// slab whose center is nearest to x; -1 / NumOfSegBH2 outside the row
+Int_t
+Bh2SegFromX(Double_t x)
+{
+  if(x < BH2SegCenter[0] - BH2SegWidth/2.) return -1;
+  if(x > BH2SegCenter[NumOfSegBH2-1] + BH2SegWidth/2.) return NumOfSegBH2;
+  Int_t best = 0;
+  for(Int_t i=1; i<NumOfSegBH2; ++i)
+    if(TMath::Abs(x - BH2SegCenter[i]) < TMath::Abs(x - BH2SegCenter[best]))
+      best = i;
+  return best;
+}
 
 // per-hit data handed to the TMinuit fcn
 struct FitHit
@@ -75,6 +164,12 @@ struct FitHit
 std::vector<FitHit> g_blc1_hits;  // BLC1 hits, track defined at VI plane
 std::vector<FitHit> g_blc2_hits;  // BLC2 hits, track defined at VO plane
 
+// Frames: BcIn quantities (xin...) are in the BcIn frame (VI at z = 0);
+// xout/x0BcOut/px..pz and the BH2/BAC positions are in the DCGEO global
+// frame (FF reference, VO at z = kZVO); the HS virtual-plane branches
+// (xvpHS...zvpHS, pxvpHS...) are in the HypTPC frame (HypTPC center z = 0,
+// target z = -143), as HSTrack and the SHS field map use it.
+//
 // K18 tracks are all exclusive BcIn-BcOut pairs, selected greedily
 // from the best chisqrK18 combination; a local track can join only
 // one K18 track. All per-track quantities below are indexed by
@@ -86,6 +181,39 @@ UInt_t event_number;
 beam::EBeamFlag beam_flag;
 tdc_t trig_flag;
 seg_t trig_pat;
+
+// BHT/BAC raw TDC (all hits, no window), as used by beam_flag
+// (USER BHT_TDC_Pi/K, BAC_TDC)
+seg_t    bhtRawSeg;
+tdc_t    bhtRawTdcU;  // raw leading TDC, up
+tdc_t    bhtRawTdcD;  // raw leading TDC, down
+seg_t    bacRawSeg;
+tdc_t    bacRawTdc;   // raw leading TDC
+seg_t    bacRawAdc;
+// BHT (calibrated hits; window = USER BHT_Time on CMeanTime)
+Int_t    nhBht;       // segments with any hit
+Int_t    nhBhtGood;   // segments with a hit in the BHT_Time window
+seg_t    bhtSeg;
+tdc_t    bhtCTime;    // CMeanTime per multi-hit entry [ns]
+// BH2 (calibrated hits; window = USER T0_Time on MeanTime, as Time0())
+Int_t    nhBh2;
+Int_t    nhBh2Good;
+seg_t    bh2Seg;
+tdc_t    bh2MeanTime; // MeanTime per entry [ns]
+tdc_t    bh2CTime0;   // CTime0 per entry [ns]
+tdc_t    bh2DeltaE;
+// HodoAnalyzer beam timing (NaN if no good BH2/BHT cluster)
+Double_t time0;
+Double_t time0Seg;
+Double_t btof0;
+Double_t btof0Seg;
+// every BHT (CMeanTime) x BH2 (CTime0) multi-hit combination, no window:
+// btof = BHT CMeanTime - BH2 CTime0. btof0 above keeps only the |btof|-
+// smallest one, which picks an accidental pion hit next to a kaon.
+std::vector<Double_t> btofAll;
+std::vector<Int_t>    btofBhtSeg;
+std::vector<Int_t>    btofBh2Seg;
+std::vector<Double_t> btofBh2MeanTime; // to apply T0_Time offline
 
 Int_t    ntBcIn;
 Int_t    ntBcOut;
@@ -120,7 +248,22 @@ seg_t x0BcOut;
 seg_t y0BcOut;
 seg_t u0BcOut;
 seg_t v0BcOut;
-  
+// K18 track (fitted VO state) RK-propagated through the SHS field to the
+// DCGEO BH2 and BAC z (global frame); NaN and bh2SegCalc = -2 if RK did not
+// reach them
+std::vector<Int_t> rkStatusBeam;
+seg_t xBh2;                      // global x, y at the BH2 z [mm]
+seg_t yBh2;
+std::vector<Int_t> bh2SegCalc;   // slab the track points to (-1 / NumOfSegBH2 outside)
+std::vector<Int_t> bh2MatchSeg;  // nearest good BH2 hit segment, -1 if none
+seg_t dxBh2;                     // xBh2 - global center of bh2MatchSeg [mm]
+std::vector<Int_t> bh2Match;     // 1 if |dx| < kBh2XAcc and |y| < kBh2YHalf
+// same RK to the BAC z; inBac = 1 inside the radiator face
+seg_t xBac;                      // global x, y at the BAC z [mm]
+seg_t yBac;
+std::vector<Int_t> inBac;
+
+// HSTrack RK from VO through the SHS field (HypTPC frame, see above)
 std::vector<Int_t> rkStatusHS;
 tdc_t xvpHS;
 tdc_t yvpHS;
@@ -329,6 +472,31 @@ ProcessBegin()
   event.trig_flag.clear();
   event.trig_pat.clear();
 
+  event.bhtRawSeg.clear();
+  event.bhtRawTdcU.clear();
+  event.bhtRawTdcD.clear();
+  event.bacRawSeg.clear();
+  event.bacRawTdc.clear();
+  event.bacRawAdc.clear();
+  event.nhBht     = 0;
+  event.nhBhtGood = 0;
+  event.bhtSeg.clear();
+  event.bhtCTime.clear();
+  event.nhBh2     = 0;
+  event.nhBh2Good = 0;
+  event.bh2Seg.clear();
+  event.bh2MeanTime.clear();
+  event.bh2CTime0.clear();
+  event.bh2DeltaE.clear();
+  event.time0    = TMath::QuietNaN();
+  event.time0Seg = TMath::QuietNaN();
+  event.btof0    = TMath::QuietNaN();
+  event.btof0Seg = TMath::QuietNaN();
+  event.btofAll.clear();
+  event.btofBhtSeg.clear();
+  event.btofBh2Seg.clear();
+  event.btofBh2MeanTime.clear();
+
   event.ntBcIn  = 0;
   event.ntBcOut = 0;
   event.ntK18   = 0;
@@ -357,6 +525,16 @@ ProcessBegin()
   event.y0BcOut.clear();
   event.u0BcOut.clear();
   event.v0BcOut.clear();
+  event.rkStatusBeam.clear();
+  event.xBh2.clear();
+  event.yBh2.clear();
+  event.bh2SegCalc.clear();
+  event.bh2MatchSeg.clear();
+  event.dxBh2.clear();
+  event.bh2Match.clear();
+  event.xBac.clear();
+  event.yBac.clear();
+  event.inBac.clear();
   event.rkStatusHS.clear();
   event.xvpHS.clear();
   event.yvpHS.clear();
@@ -386,11 +564,99 @@ ProcessNormal()
   HF1("Status", 0);
   rawData.DecodeHits("TriggerFlag");
   evAna.TriggerFlag(rawData);
+  for(const auto& hit: rawData.GetHodoRawHC("TriggerFlag")){
+    event.trig_flag.push_back(hit->GetArrayTdc());
+    event.trig_pat.push_back(hit->SegmentId());
+  }
 
   HF1("Status", 1);
   rawData.DecodeHits("BAC"); // for beam_flag
-  rawData.DecodeHits("BHT"); // for beam_flag
+  rawData.DecodeHits("BHT"); // for beam_flag and BTOF
+  rawData.DecodeHits("BH2");
   event.beam_flag = evAna.BeamFlag(rawData);
+  for(const auto& hit: rawData.GetHodoRawHC("BHT")){
+    event.bhtRawSeg.push_back(hit->SegmentId());
+    event.bhtRawTdcU.push_back(hit->GetArrayTdcUp());
+    event.bhtRawTdcD.push_back(hit->GetArrayTdcDown());
+  }
+  for(const auto& hit: rawData.GetHodoRawHC("BAC")){
+    event.bacRawSeg.push_back(hit->SegmentId());
+    event.bacRawTdc.push_back(hit->GetArrayTdcLeading());
+    event.bacRawAdc.push_back(hit->GetAdc());
+  }
+
+  // BHT/BH2 calibrated hits for the beam count: timing, multiplicity,
+  // and the BH2 segments matched to K18 tracks below
+  HodoAnalyzer hodoAna(rawData);
+  hodoAna.DecodeHits<FiberHit>("BHT");
+  hodoAna.DecodeHits<BH2Hit>("BH2");
+  for(Int_t i=0, n=hodoAna.GetNHits("BHT"); i<n; ++i){
+    const auto& hit = hodoAna.GetHit("BHT", i);
+    if(!hit) continue;
+    std::vector<Double_t> ct;
+    Bool_t good = false;
+    for(Int_t j=0, m=hit->GetEntries(); j<m; ++j){
+      const Double_t t = hit->CMeanTime(j);
+      ct.push_back(t);
+      if(gUser.IsInRange("BHT_Time", t)) good = true;
+    }
+    if(ct.empty()) continue;
+    event.bhtSeg.push_back(hit->SegmentId());
+    event.bhtCTime.push_back(ct);
+    ++event.nhBht;
+    if(good) ++event.nhBhtGood;
+  }
+  // good BH2 hits for the track matching: {segment, MeanTime}
+  std::vector<std::pair<Int_t, Double_t>> bh2Good;
+  for(Int_t i=0, n=hodoAna.GetNHits("BH2"); i<n; ++i){
+    const auto& hit = hodoAna.GetHit<BH2Hit>("BH2", i);
+    if(!hit) continue;
+    std::vector<Double_t> mt, ct0, de;
+    Double_t best = TMath::QuietNaN();
+    for(Int_t j=0, m=hit->GetEntries(); j<m; ++j){
+      const Double_t t = hit->MeanTime(j);
+      mt.push_back(t);
+      ct0.push_back(hit->CTime0(j));
+      de.push_back(hit->DeltaE(j));
+      if(gUser.IsInRange("T0_Time", t)
+         && !(TMath::Abs(best) <= TMath::Abs(t)))
+        best = t;
+    }
+    if(mt.empty()) continue;
+    const Int_t seg = hit->SegmentId();
+    event.bh2Seg.push_back(seg);
+    event.bh2MeanTime.push_back(mt);
+    event.bh2CTime0.push_back(ct0);
+    event.bh2DeltaE.push_back(de);
+    ++event.nhBh2;
+    if(!TMath::IsNaN(best)){
+      ++event.nhBh2Good;
+      bh2Good.emplace_back(seg, best);
+      HF1("BH2_GoodHitPat", seg);
+    }
+  }
+  event.time0    = hodoAna.Time0();
+  event.time0Seg = hodoAna.Time0Seg();
+  event.btof0    = hodoAna.Btof0();
+  event.btof0Seg = hodoAna.Btof0Seg();
+  HF1("BHT_Multi", event.nhBhtGood);
+  HF1("BH2_Multi", event.nhBh2Good);
+  if(!TMath::IsNaN(event.btof0)) HF1("Btof0", event.btof0);
+  for(std::size_t ib=0; ib<event.bh2Seg.size(); ++ib){
+    for(std::size_t jb=0; jb<event.bh2CTime0[ib].size(); ++jb){
+      const Double_t ct0 = event.bh2CTime0[ib][jb];
+      const Double_t mt  = event.bh2MeanTime[ib][jb];
+      for(std::size_t it=0; it<event.bhtSeg.size(); ++it){
+        for(const auto& cmt : event.bhtCTime[it]){
+          event.btofAll.push_back(cmt - ct0);
+          event.btofBhtSeg.push_back(event.bhtSeg[it]);
+          event.btofBh2Seg.push_back(event.bh2Seg[ib]);
+          event.btofBh2MeanTime.push_back(mt);
+          if(gUser.IsInRange("T0_Time", mt)) HF1("Btof_All", cmt - ct0);
+        }
+      }
+    }
+  }
 
   HF1("Status", 2);
   DCAnalyzer dcAna(rawData);
@@ -441,6 +707,14 @@ ProcessNormal()
   // greedy exclusive pairing: a local track joins only one K18 track
   std::vector<Bool_t> used1(nIn, false), used2(nOut, false);
   const Double_t p0 = gTM.GetCentralMomentum();
+  // BH2/BAC centers from DCGEO (global frame; their local length L is 0)
+  const ThreeVector posBH2 = gGeom.GetGlobalPosition("BH2");
+  const ThreeVector posBAC = gGeom.GetGlobalPosition("BAC");
+  // RK planes, ascending in z
+  const Bool_t bh2First = posBH2.z() < posBAC.z();
+  const std::vector<Double_t> zBeamPlanes = bh2First
+    ? std::vector<Double_t>{posBH2.z(), posBAC.z()}
+    : std::vector<Double_t>{posBAC.z(), posBH2.z()};
   for(const auto& fit : cands){
     if(used1[fit.ibcin] || used2[fit.ibcout]) continue;
     used1[fit.ibcin]  = true;
@@ -500,6 +774,54 @@ ProcessNormal()
     event.y0BcOut.push_back(blc2->GetY0() + blc2->GetV0()*kZVO);
     event.v0BcOut.push_back(blc2->GetV0());
 
+    // fitted VO state RK-propagated through the SHS field to BH2/BAC
+    const Double_t pBeam = p0*(1. + fit.par[4]);
+    std::vector<ThreeVector> beamPos;
+    const Bool_t rkOk = PropagateToPlanes(fit.vo, pBeam, gBeamCharge,
+                                          zBeamPlanes, beamPos);
+    const ThreeVector& atBH2 = beamPos[bh2First ? 0 : 1];
+    const ThreeVector& atBAC = beamPos[bh2First ? 1 : 0];
+    event.rkStatusBeam.push_back(rkOk ? 1 : 0);
+    const Double_t xb = atBH2.x();
+    const Double_t yb = atBH2.y();
+    // position relative to the BH2 center, for the segment table
+    const Double_t xbRel = xb - posBH2.x();
+    const Double_t ybRel = yb - posBH2.y();
+    Int_t    mseg = -1;
+    Double_t mdx  = kNoMatchDx;
+    for(const auto& g : (rkOk ? bh2Good : decltype(bh2Good){})){
+      const Double_t dx = xbRel - BH2SegCenter[g.first];
+      if(mseg < 0 || TMath::Abs(dx) < TMath::Abs(mdx)){
+        mseg = g.first;
+        mdx  = dx;
+      }
+    }
+    const Int_t match = (mseg >= 0 && TMath::Abs(mdx) < kBh2XAcc
+                         && TMath::Abs(ybRel) < kBh2YHalf) ? 1 : 0;
+    event.xBh2.push_back(xb);
+    event.yBh2.push_back(yb);
+    event.bh2SegCalc.push_back(rkOk ? Bh2SegFromX(xbRel) : -2);
+    event.bh2MatchSeg.push_back(mseg);
+    event.dxBh2.push_back(mdx);
+    event.bh2Match.push_back(match);
+    const Double_t xa = atBAC.x();
+    const Double_t ya = atBAC.y();
+    event.xBac.push_back(xa);
+    event.yBac.push_back(ya);
+    event.inBac.push_back((rkOk
+                           && TMath::Abs(xa - posBAC.x()) < kBacXSize/2.
+                           && TMath::Abs(ya - posBAC.y()) < kBacYSize/2.)
+                          ? 1 : 0);
+    if(rkOk) root::HF2("K18_BH2_XY", xbRel, ybRel);
+    if(mseg >= 0){
+      root::HF1("K18_BH2_dX", mdx);
+      root::HF2("K18_BH2_dX_vs_Seg", mseg, mdx);
+    }
+    if(rkOk){
+      for(const auto& g : bh2Good)
+        root::HF2("K18_BH2_SegCalc_vs_HitSeg", Bh2SegFromX(xbRel), g.first);
+    }
+
     // momentum from the fitted delta, directed along the fitted
     // VO-plane (exit) direction
     const Double_t p  = p0*(1. + fit.par[4]);
@@ -513,7 +835,10 @@ ProcessNormal()
     root::HF1("K18_Momentum", p);
     root::HF1("K18_Delta", fit.par[4]);
 
-    HSTrack hs(fit.vo[0], fit.vo[2], fit.vo[1], fit.vo[3], p);
+    // the fitted VO state is in the DCGEO global (FF) frame at z = kZVO;
+    // HSTrack/RK work in the HypTPC frame (VO at z = -1149.7 there)
+    HSTrack hs = HSTrack::GlobalToHypTPC(fit.vo[0], fit.vo[2],
+                                         fit.vo[1], fit.vo[3], kZVO, p);
     hs.SetCharge(gBeamCharge);
     hs.Propagate();
     event.rkStatusHS.push_back(hs.IsPassed() ? 1 : 0);
@@ -542,6 +867,7 @@ ProcessNormal()
   event.ntK18 = event.chisqrK18.size();
 
   if(event.ntK18 > 0) HF1("Status", 4);
+  if(event.ntK18 > 0 && event.bh2Match.front() == 1) HF1("Status", 5);
 
   return true;
 }
@@ -581,12 +907,56 @@ ConfMan::InitializeHistograms()
   root::HB1("K18_Momentum;Momentum [GeV/c];Counts", 734, 0., 1.101); // 1.5 MeV/c bins
   root::HB1("K18_Delta;delta = (p-p0)/p0;Counts", 200, -0.2, 0.2);
 
+  // beam hodoscopes and K18-BH2 matching
+  root::HB1("BHT_Multi;BHT good-hit multiplicity;Counts", 64, -0.5, 63.5);
+  root::HB1("BH2_Multi;BH2 good-hit multiplicity;Counts",
+            NumOfSegBH2+1, -0.5, NumOfSegBH2+0.5);
+  root::HB1("BH2_GoodHitPat;BH2 segment;Counts",
+            NumOfSegBH2, -0.5, NumOfSegBH2-0.5);
+  root::HB1("Btof0;BTOF (BHT - Time0) [ns];Counts", 400, -20., 20.);
+  root::HB1("Btof_All;BTOF all BHT x BH2 (T0_Time) [ns];Counts", 1000, -50., 50.);
+  root::HB2("K18_BH2_XY;x at BH2 [mm];y at BH2 [mm]",
+            200, -200., 200., 200, -200., 200.);
+  root::HB1("K18_BH2_dX;x_{track} - x_{seg} at BH2 [mm];Counts",
+            400, -100., 100.);
+  root::HB2("K18_BH2_dX_vs_Seg;BH2 hit segment;x_{track} - x_{seg} [mm]",
+            NumOfSegBH2, -0.5, NumOfSegBH2-0.5, 400, -100., 100.);
+  root::HB2("K18_BH2_SegCalc_vs_HitSeg;track segment;BH2 good-hit segment",
+            NumOfSegBH2+10, -5.5, NumOfSegBH2+4.5,
+            NumOfSegBH2, -0.5, NumOfSegBH2-0.5);
+
   tree = new TTree("k18", "Data Summary Table of K18Tracking");
   tree->Branch("run_number", &event.run_number);
   tree->Branch("event_number", &event.event_number);
   tree->Branch("beam_flag", &event.beam_flag, "beam_flag/I");
   tree->Branch("trig_flag", &event.trig_flag);
   tree->Branch("trig_pat", &event.trig_pat);
+
+  // beam hodoscopes
+  tree->Branch("bhtRawSeg", &event.bhtRawSeg);
+  tree->Branch("bhtRawTdcU", &event.bhtRawTdcU);
+  tree->Branch("bhtRawTdcD", &event.bhtRawTdcD);
+  tree->Branch("bacRawSeg", &event.bacRawSeg);
+  tree->Branch("bacRawTdc", &event.bacRawTdc);
+  tree->Branch("bacRawAdc", &event.bacRawAdc);
+  tree->Branch("nhBht", &event.nhBht);
+  tree->Branch("nhBhtGood", &event.nhBhtGood);
+  tree->Branch("bhtSeg", &event.bhtSeg);
+  tree->Branch("bhtCTime", &event.bhtCTime);
+  tree->Branch("nhBh2", &event.nhBh2);
+  tree->Branch("nhBh2Good", &event.nhBh2Good);
+  tree->Branch("bh2Seg", &event.bh2Seg);
+  tree->Branch("bh2MeanTime", &event.bh2MeanTime);
+  tree->Branch("bh2CTime0", &event.bh2CTime0);
+  tree->Branch("bh2DeltaE", &event.bh2DeltaE);
+  tree->Branch("time0", &event.time0);
+  tree->Branch("time0Seg", &event.time0Seg);
+  tree->Branch("btof0", &event.btof0);
+  tree->Branch("btof0Seg", &event.btof0Seg);
+  tree->Branch("btofAll", &event.btofAll);
+  tree->Branch("btofBhtSeg", &event.btofBhtSeg);
+  tree->Branch("btofBh2Seg", &event.btofBh2Seg);
+  tree->Branch("btofBh2MeanTime", &event.btofBh2MeanTime);
 
   // BcIn/BcOut local tracking (per K18 track)
   tree->Branch("ntBcIn", &event.ntBcIn);
@@ -619,6 +989,16 @@ ConfMan::InitializeHistograms()
   tree->Branch("yout", &event.yout);
   tree->Branch("uout", &event.uout);
   tree->Branch("vout", &event.vout);
+  tree->Branch("rkStatusBeam", &event.rkStatusBeam);
+  tree->Branch("xBh2", &event.xBh2);
+  tree->Branch("yBh2", &event.yBh2);
+  tree->Branch("bh2SegCalc", &event.bh2SegCalc);
+  tree->Branch("bh2MatchSeg", &event.bh2MatchSeg);
+  tree->Branch("dxBh2", &event.dxBh2);
+  tree->Branch("bh2Match", &event.bh2Match);
+  tree->Branch("xBac", &event.xBac);
+  tree->Branch("yBac", &event.yBac);
+  tree->Branch("inBac", &event.inBac);
   tree->Branch("rk_statusHS", &event.rkStatusHS);
   tree->Branch("xvpHS", &event.xvpHS);
   tree->Branch("yvpHS", &event.yvpHS);
@@ -638,6 +1018,8 @@ Bool_t
 ConfMan::InitializeParameterFiles()
 {
   return
+    (InitializeParameter<HodoParamMan>("HDPRM")) &&
+    (InitializeParameter<HodoPHCMan>("HDPHC")) &&
     (InitializeParameter<DCTdcCalibMan>("DCTDC")) &&
     (InitializeParameter<DCDriftParamMan>("DCDRFT")) &&
     (InitializeParameter<DCGeomMan>("DCGEO")) &&
