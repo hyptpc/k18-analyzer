@@ -34,6 +34,10 @@ namespace tpc
 {
 const Double_t Z_TARGET = -143.; // Target from center
 
+// Drift volume in y: clusters outside are out-of-time hits (pile-up beams appear above +300 mm)
+const Double_t DRIFT_Y_MIN = -300.;
+const Double_t DRIFT_Y_MAX =  300.;
+
 // E72 cylindrical target (axis along y) with a surrounding holder.
 //   xz plane: raw target radius = 40 mm, +10 mm holder shell, +10 mm clearance
 //   y  axis : raw half-length   = 50 mm, +10 mm clearance

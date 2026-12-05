@@ -41,7 +41,6 @@ namespace
     // Cluster building (ReCalcTPCHits / MakeUpTPCClusters)
     "MinCDeTPC", "MaxYDifClusterTPC",
     "MinClusterDeTPC", "MinClusterSizeTPC",
-    "MinClusterYPosTPC", "MaxClusterYPosTPC",
 
     // Optional parameter (default value is provided in the code)
     // "MaxCenterRowDiffTPC",

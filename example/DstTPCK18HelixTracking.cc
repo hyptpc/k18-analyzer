@@ -54,7 +54,6 @@ namespace
     // Cluster building (ReCalcTPCHits / MakeUpTPCClusters)
     "MinCDeTPC", "MaxYDifClusterTPC",
     "MinClusterDeTPC", "MinClusterSizeTPC",
-    "MinClusterYPosTPC", "MaxClusterYPosTPC",
 
     // Helix tracking
     "MinLayerTPC", "MaxHoughWindow", "MaxHoughWindowY", "BeamThroughTPC",

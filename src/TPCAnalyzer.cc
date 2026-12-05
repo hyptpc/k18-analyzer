@@ -111,8 +111,6 @@ TPCAnalyzer::MakeUpTPCClusters(const TPCHitContainer& hit_cont,
 {
   static const Double_t min_cluster_de   = gUser.GetParameter("MinClusterDeTPC");
   static const Int_t    min_cluster_size = gUser.GetParameter("MinClusterSizeTPC");
-  static const Double_t min_cluster_ypos = gUser.GetParameter("MinClusterYPosTPC");
-  static const Double_t max_cluster_ypos = gUser.GetParameter("MaxClusterYPosTPC");
 
   const auto nh = hit_cont.size();
   if(nh==0) return false;
@@ -154,8 +152,8 @@ TPCAnalyzer::MakeUpTPCClusters(const TPCHitContainer& hit_cont,
     if(cluster->Calculate()
        && cluster->GetDe()>=min_cluster_de 
        && cluster->GetClusterSize()>=min_cluster_size
-       && cluster->GetY()>=min_cluster_ypos 
-       && cluster->GetY()<=max_cluster_ypos)
+       && cluster->GetY()>=tpc::DRIFT_Y_MIN
+       && cluster->GetY()<=tpc::DRIFT_Y_MAX)
     {
       cl_cont.push_back(cluster);
     }else{

@@ -329,7 +329,6 @@ namespace
     // Cluster building (ReCalcTPCHits / MakeUpTPCClusters)
     "MinCDeTPC", "MaxYDifClusterTPC",
     "MinClusterDeTPC", "MinClusterSizeTPC",
-    "MinClusterYPosTPC", "MaxClusterYPosTPC",
     
     // Linear tracking
     "MinLayerTPC", "MaxHoughWindowY", "BeamThroughTPC",
