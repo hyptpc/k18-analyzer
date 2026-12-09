@@ -95,6 +95,13 @@ TPCVertex::Calculate(TPCLocalTrackHelix* track1, TPCLocalTrackHelix* track2)
     theta1, theta2, dist
   );
 
+  if (TMath::IsNaN(dist)) {
+    hddaq::cerr << "#W " << FUNC_NAME
+                << " helix closest-point minimizer failed"
+                << " (track id " << m_track_id[0]
+                << " " << m_track_id[1] << ")" << std::endl;
+  }
+
   // check within the TPC volume
   if(!TMath::IsNaN(dist) &&
      TMath::Abs(vertex.x()) < 250. &&

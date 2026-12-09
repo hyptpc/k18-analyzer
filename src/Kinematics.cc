@@ -12,10 +12,16 @@ Material lookup table for HypTPC dEdx calculation
 #include <cmath>
 #include <cstdio>
 
+#include <TF1.h>
 #include <TF2.h>
 #include <TMath.h>
 #include <TMinuit.h>
 #include <TPDGCode.h>
+
+#include <Math/Factory.h>
+#include <Math/Minimizer.h>
+#include <Math/MinimizerOptions.h>
+#include <Math/WrappedFunction.h>
 
 #include "DatabasePDG.hh"
 #include "MathTools.hh"
@@ -291,6 +297,104 @@ VertexPointTF2(const TVector3& Xin, const TVector3& Xout,
   return TVector3(vertx, verty, vertz);
 }
 
+// Mirror TF2::FindMinMax(findmax=false), but reject when Minimize() fails
+// instead of falling back to a grid-only point as a successful vertex.
+//_____________________________________________________________________________
+static Bool_t
+FindHelixVertexMinimum(TF2& func, Double_t& t1, Double_t& t2)
+{
+  const Int_t npx = func.GetNpx();
+  const Int_t npy = func.GetNpy();
+  Double_t xmin = 0.;
+  Double_t ymin = 0.;
+  Double_t xmax = 0.;
+  Double_t ymax = 0.;
+  func.GetRange(xmin, ymin, xmax, ymax);
+
+  const Double_t dx = (xmax - xmin) / static_cast<Double_t>(npx);
+  const Double_t dy = (ymax - ymin) / static_cast<Double_t>(npy);
+  Double_t xxmin = xmin;
+  Double_t yymin = ymin;
+  Double_t zzmin = TMath::Infinity();
+  Double_t xx[2] = {0., 0.};
+  for (Int_t i = 0; i < npx; ++i) {
+    xx[0] = xmin + (i + 0.5) * dx;
+    for (Int_t j = 0; j < npy; ++j) {
+      xx[1] = ymin + (j + 0.5) * dy;
+      const Double_t zz = func.Eval(xx[0], xx[1]);
+      if (zz < zzmin) {
+        xxmin = xx[0];
+        yymin = xx[1];
+        zzmin = zz;
+      }
+    }
+  }
+  xxmin = TMath::Min(xmax, xxmin);
+  yymin = TMath::Min(ymax, yymin);
+
+  const char* minim_name =
+    ROOT::Math::MinimizerOptions::DefaultMinimizerType().c_str();
+  const char* minim_algo =
+    ROOT::Math::MinimizerOptions::DefaultMinimizerAlgo().c_str();
+  ROOT::Math::Minimizer* minimizer =
+    ROOT::Math::Factory::CreateMinimizer(minim_name, minim_algo);
+  if (!minimizer) {
+    t1 = qnan;
+    t2 = qnan;
+    return false;
+  }
+
+  ROOT::Math::WrappedMultiFunction<TF1&> obj_func(func, 2);
+  minimizer->SetFunction(obj_func);
+
+  const Double_t step_t1 =
+    (xmax > xmin) ? (xmax - xmin) / 100. : 0.1;
+  const Double_t step_t2 =
+    (ymax > ymin) ? (ymax - ymin) / 100. : 0.1;
+  if (xmax > xmin) {
+    minimizer->SetLimitedVariable(0, "x", xxmin, step_t1, xmin, xmax);
+  } else {
+    minimizer->SetVariable(0, "x", xxmin, step_t1);
+  }
+  if (ymax > ymin) {
+    minimizer->SetLimitedVariable(1, "y", yymin, step_t2, ymin, ymax);
+  } else {
+    minimizer->SetVariable(1, "y", yymin, step_t2);
+  }
+
+  const Bool_t minimize_ok = minimizer->Minimize();
+  const Double_t* xmin_out = minimizer->X();
+  if (!minimize_ok || !xmin_out) {
+    delete minimizer;
+    t1 = qnan;
+    t2 = qnan;
+    return false;
+  }
+
+  const Double_t fmin = minimizer->MinValue();
+  const Double_t t1_min = xmin_out[0];
+  const Double_t t2_min = xmin_out[1];
+  delete minimizer;
+
+  if (!std::isfinite(fmin) ||
+      !std::isfinite(t1_min) ||
+      !std::isfinite(t2_min)) {
+    t1 = qnan;
+    t2 = qnan;
+    return false;
+  }
+
+  // Prefer the minimizer only when it improves on the grid minimum.
+  if (fmin < zzmin) {
+    t1 = t1_min;
+    t2 = t2_min;
+  } else {
+    t1 = xxmin;
+    t2 = yymin;
+  }
+  return true;
+}
+
 //_____________________________________________________________________________
 TVector3
 VertexPointHelix(const Double_t par1[5], const Double_t par2[5],
@@ -331,9 +435,10 @@ VertexPointHelix(const Double_t par1[5], const Double_t par2[5],
 
   fvertex_helix.SetNpx(npx);
   fvertex_helix.SetNpy(npy);
-  t1 = 0.5 * (range_t1_lo + range_t1_hi);
-  t2 = 0.5 * (range_t2_lo + range_t2_hi);
-  fvertex_helix.GetMinimumXY(t1, t2);
+  if (!FindHelixVertexMinimum(fvertex_helix, t1, t2)) {
+    dist = qnan;
+    return TVector3(qnan, qnan, qnan);
+  }
 
   if(t1 < range_t1_lo) t1 = range_t1_lo;
   else if(t1 > range_t1_hi) t1 = range_t1_hi;
