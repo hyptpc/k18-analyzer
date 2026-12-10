@@ -311,6 +311,11 @@ public:
   Double_t GetTransverseAngularResolution();
   TMatrixD GetCovarianceMatrix();
 
+  // State (x,y,u,v) at fixed z [mm] (HypTPC local) and 4x4 cov.
+  // Cov comes from GetCovarianceMatrix() in (p, pitch, phi) via FD on the momentum at the plane; (x,y) rows/cols stay 0 (mom-only model).
+  Bool_t StateXYUVAtZ(Double_t z_mm, Double_t state[4]) const;
+  Bool_t StateXYUVCovAtZ(Double_t z_mm, Double_t state[4], Double_t cov4x4[16]) const;
+
   Double_t GetdZResolution();//returns pitch resolution.
   Double_t GetThetaResolution();//returns pitch angle resolution.
   Double_t GetMomentumPitchAngleCovariance();

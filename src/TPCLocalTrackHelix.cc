@@ -4333,6 +4333,135 @@ TPCLocalTrackHelix::GetCovarianceMatrix(){
   return CovMat;
 }
 
+//_____________________________________________________________________________
+Bool_t
+TPCLocalTrackHelix::StateXYUVAtZ(Double_t z_mm, Double_t state[4]) const
+{
+  if (!state || !IsThetaCalculated())
+    return false;
+  TVector3 pos;
+  TVector3 mom;
+  Double_t path = 0.;
+  const TVector3 origin(0., 0., z_mm);
+  const TVector3 normal(0., 0., 1.);
+  if (!ExtrapolateToPlane(origin, normal, pos, mom, path))
+    return false;
+  if (TMath::Abs(mom.Z()) < 1.e-12)
+    return false;
+  state[0] = pos.X();
+  state[1] = pos.Y();
+  state[2] = mom.X() / mom.Z();
+  state[3] = mom.Y() / mom.Z();
+  for (Int_t i = 0; i < 4; ++i) {
+    if (!std::isfinite(state[i]))
+      return false;
+  }
+  return true;
+}
+
+//_____________________________________________________________________________
+Bool_t
+TPCLocalTrackHelix::StateXYUVCovAtZ(
+  Double_t z_mm,
+  Double_t state[4],
+  Double_t cov4x4[16]
+) const
+{
+  if (!cov4x4 || !StateXYUVAtZ(z_mm, state))
+    return false;
+  // Resolution helpers need hit-ordered clusters (not available on DST-rebuilt helix).
+  if (GetNHit() <= 0 || m_hit_order.empty())
+    return false;
+
+  TVector3 pos;
+  TVector3 mom;
+  Double_t path = 0.;
+  const TVector3 origin(0., 0., z_mm);
+  const TVector3 normal(0., 0., 1.);
+  if (!ExtrapolateToPlane(origin, normal, pos, mom, path))
+    return false;
+  const Double_t p0 = mom.Mag();
+  if (!(p0 > 0.) || !std::isfinite(p0))
+    return false;
+  const Double_t th0 = mom.Theta();
+  const Double_t ph0 = mom.Phi();
+
+  auto uv_from_sph = [](Double_t p, Double_t th, Double_t ph,
+                        Double_t& u, Double_t& v) -> Bool_t {
+    const Double_t px = p * TMath::Sin(th) * TMath::Cos(ph);
+    const Double_t py = p * TMath::Sin(th) * TMath::Sin(ph);
+    const Double_t pz = p * TMath::Cos(th);
+    if (TMath::Abs(pz) < 1.e-12)
+      return false;
+    u = px / pz;
+    v = py / pz;
+    return std::isfinite(u) && std::isfinite(v);
+  };
+
+  // J (4x3): rows (x,y,u,v), cols (p, theta, phi). Position independent of mom cov.
+  Double_t jac[4 * 3];
+  for (Int_t i = 0; i < 12; ++i)
+    jac[i] = 0.;
+  const Double_t dp = 1.e-4 * p0 + 1.e-6;
+  const Double_t dth = 1.e-5;
+  const Double_t dph = 1.e-5;
+  Double_t u_p, v_p, u_m, v_m;
+  if (!uv_from_sph(p0 + dp, th0, ph0, u_p, v_p)
+      || !uv_from_sph(p0 - dp, th0, ph0, u_m, v_m))
+    return false;
+  jac[2 * 3 + 0] = (u_p - u_m) / (2. * dp);
+  jac[3 * 3 + 0] = (v_p - v_m) / (2. * dp);
+  if (!uv_from_sph(p0, th0 + dth, ph0, u_p, v_p)
+      || !uv_from_sph(p0, th0 - dth, ph0, u_m, v_m))
+    return false;
+  jac[2 * 3 + 1] = (u_p - u_m) / (2. * dth);
+  jac[3 * 3 + 1] = (v_p - v_m) / (2. * dth);
+  if (!uv_from_sph(p0, th0, ph0 + dph, u_p, v_p)
+      || !uv_from_sph(p0, th0, ph0 - dph, u_m, v_m))
+    return false;
+  jac[2 * 3 + 2] = (u_p - u_m) / (2. * dph);
+  jac[3 * 3 + 2] = (v_p - v_m) / (2. * dph);
+
+  // GetCovarianceMatrix is not const (legacy resolution helpers).
+  const TMatrixD c3 = const_cast<TPCLocalTrackHelix*>(this)->GetCovarianceMatrix();
+  if (c3.GetNrows() != 3 || c3.GetNcols() != 3)
+    return false;
+  Double_t cov3[9];
+  for (Int_t i = 0; i < 3; ++i)
+    for (Int_t j = 0; j < 3; ++j)
+      cov3[i * 3 + j] = c3(i, j);
+
+  Double_t jc[4 * 3];
+  for (Int_t i = 0; i < 4; ++i) {
+    for (Int_t j = 0; j < 3; ++j) {
+      Double_t sum = 0.;
+      for (Int_t k = 0; k < 3; ++k)
+        sum += jac[i * 3 + k] * cov3[k * 3 + j];
+      jc[i * 3 + j] = sum;
+    }
+  }
+  for (Int_t i = 0; i < 4; ++i) {
+    for (Int_t j = 0; j < 4; ++j) {
+      Double_t sum = 0.;
+      for (Int_t k = 0; k < 3; ++k)
+        sum += jc[i * 3 + k] * jac[j * 3 + k];
+      cov4x4[i * 4 + j] = sum;
+    }
+  }
+  for (Int_t i = 0; i < 4; ++i) {
+    for (Int_t j = i + 1; j < 4; ++j) {
+      const Double_t sym = 0.5 * (cov4x4[i * 4 + j] + cov4x4[j * 4 + i]);
+      cov4x4[i * 4 + j] = sym;
+      cov4x4[j * 4 + i] = sym;
+    }
+  }
+  for (Int_t i = 0; i < 16; ++i) {
+    if (!std::isfinite(cov4x4[i]))
+      return false;
+  }
+  return true;
+}
+
 //______________________________________________________________________________
 // Shared: choose start_theta / step / dir from charge (GetOrder convention).
 static Bool_t

@@ -392,6 +392,27 @@ public:
   ThreeVector PositionInGlobal() const { return r.PositionInGlobal(); }
   ThreeVector MomentumInGlobal() const { return r.MomentumInGlobal(); }
   Double_t    PathLength() const { return l; }
+  // Transport Jacobian d(x,y,u,v)/d(x0,y0,u0,v0,q) at this point.
+  Double_t dXdX() const { return dxdx; }
+  Double_t dXdY() const { return dxdy; }
+  Double_t dXdU() const { return dxdu; }
+  Double_t dXdV() const { return dxdv; }
+  Double_t dXdQ() const { return dxdq; }
+  Double_t dYdX() const { return dydx; }
+  Double_t dYdY() const { return dydy; }
+  Double_t dYdU() const { return dydu; }
+  Double_t dYdV() const { return dydv; }
+  Double_t dYdQ() const { return dydq; }
+  Double_t dUdX() const { return dudx; }
+  Double_t dUdY() const { return dudy; }
+  Double_t dUdU() const { return dudu; }
+  Double_t dUdV() const { return dudv; }
+  Double_t dUdQ() const { return dudq; }
+  Double_t dVdX() const { return dvdx; }
+  Double_t dVdY() const { return dvdy; }
+  Double_t dVdU() const { return dvdu; }
+  Double_t dVdV() const { return dvdv; }
+  Double_t dVdQ() const { return dvdq; }
   void        Print(std::ostream &ost) const;
 
   friend RKTrajectoryPoint

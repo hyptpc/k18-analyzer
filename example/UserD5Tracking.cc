@@ -86,6 +86,10 @@ struct Event
   std::vector<Double_t> d5_fit_u0;
   std::vector<Double_t> d5_fit_y0;
   std::vector<Double_t> d5_fit_v0;
+  // Fit-parameter covariance (x,u,y,v,delta); invalid → cov_valid=0, cov=NaN.
+  std::vector<Int_t> d5_cov_valid;
+  std::vector<Int_t> d5_cov_status;
+  std::vector<std::vector<Double_t>> d5_param_cov;
 };
 Event event;
 
@@ -132,6 +136,30 @@ AssignD5PairRanks()
 }
 
 void
+PushD5Cov(const D5Track& d5tr)
+{
+  const Double_t qnan = std::numeric_limits<Double_t>::quiet_NaN();
+  event.d5_cov_valid.push_back(d5tr.CovValid() ? 1 : 0);
+  event.d5_cov_status.push_back(d5tr.CovStatus());
+  std::vector<Double_t> pcov(25, qnan);
+  if (d5tr.CovValid()) {
+    const Double_t* src = d5tr.ParamCov();
+    for (Int_t i = 0; i < 25; ++i)
+      pcov[i] = src[i];
+  }
+  event.d5_param_cov.push_back(std::move(pcov));
+}
+
+void
+PushD5CovInvalid()
+{
+  const Double_t qnan = std::numeric_limits<Double_t>::quiet_NaN();
+  event.d5_cov_valid.push_back(0);
+  event.d5_cov_status.push_back(0);
+  event.d5_param_cov.push_back(std::vector<Double_t>(25, qnan));
+}
+
+void
 PushD5Result(const D5Track& d5tr, Int_t i, Int_t j, const DCLocalTrack* tr2)
 {
   event.d5_blc1_trk.push_back(i);
@@ -154,6 +182,7 @@ PushD5Result(const D5Track& d5tr, Int_t i, Int_t j, const DCLocalTrack* tr2)
   event.d5_fit_u0.push_back(d5tr.GetFitU0());
   event.d5_fit_y0.push_back(d5tr.GetFitY0());
   event.d5_fit_v0.push_back(d5tr.GetFitV0());
+  PushD5Cov(d5tr);
 }
 
 void
@@ -171,6 +200,9 @@ ClearD5PairBranches()
   event.d5_mtxout_y.clear(); event.d5_mtxout_v.clear();
   event.d5_fit_x0.clear(); event.d5_fit_u0.clear();
   event.d5_fit_y0.clear(); event.d5_fit_v0.clear();
+  event.d5_cov_valid.clear();
+  event.d5_cov_status.clear();
+  event.d5_param_cov.clear();
 }
 
 void
@@ -217,6 +249,16 @@ PushRescuedD5Result(const D5BlcRescueResult& rescue)
   event.d5_fit_u0.push_back(rescue.fit_u0);
   event.d5_fit_y0.push_back(rescue.fit_y0);
   event.d5_fit_v0.push_back(rescue.fit_v0);
+  // Rescue stores adopted tracks; re-fit once for ParamCov (same as PushD5Result).
+  if (rescue.blc1 && rescue.blc2) {
+    D5Track d5tr(rescue.blc1, rescue.blc2);
+    if (d5tr.CalcMomentum())
+      PushD5Cov(d5tr);
+    else
+      PushD5CovInvalid();
+  } else {
+    PushD5CovInvalid();
+  }
 }
 }
 
@@ -249,6 +291,9 @@ ProcessBegin()
   event.d5_mtxout_y.clear(); event.d5_mtxout_v.clear();
   event.d5_fit_x0.clear(); event.d5_fit_u0.clear();
   event.d5_fit_y0.clear(); event.d5_fit_v0.clear();
+  event.d5_cov_valid.clear();
+  event.d5_cov_status.clear();
+  event.d5_param_cov.clear();
 
   event.d5_z_in  = gD5Mtx.IsRefPlaneReady() ? gD5Mtx.GetD5ZIn()  : D5TransMatrix::RefZIn;
   event.d5_z_out = gD5Mtx.IsRefPlaneReady() ? gD5Mtx.GetD5ZOut() : D5TransMatrix::RefZOut;
@@ -512,6 +557,9 @@ ConfMan::InitializeHistograms()
   tree->Branch("d5_fit_u0", &event.d5_fit_u0);
   tree->Branch("d5_fit_y0", &event.d5_fit_y0);
   tree->Branch("d5_fit_v0", &event.d5_fit_v0);
+  tree->Branch("d5_cov_valid", &event.d5_cov_valid);
+  tree->Branch("d5_cov_status", &event.d5_cov_status);
+  tree->Branch("d5_param_cov", &event.d5_param_cov);
 
   return true;
 }
