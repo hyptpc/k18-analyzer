@@ -11,6 +11,7 @@ Material lookup table for HypTPC dEdx calculation
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 #include <TF1.h>
 #include <TF2.h>
@@ -68,16 +69,87 @@ const Double_t sigma_tof_em = 0.14181;
 const Double_t offset_tof_ep = -0.237853;
 */
 
-const Double_t conversion_factor = 7388.11; //HypTPC's ADC to <dE/dx>
-const Double_t sigma_dedx_pi[5] = {3.94842, 0.0138502, -0.110281, 12.6065, -10.9347};
-const Double_t sigma_dedx_k[5] = {6.24543, -3.21037, 1.52683, 127.099, -9.1004};
-const Double_t sigma_dedx_p[5] = {12.9717, -8.43799, 3.10608, 166.494, -6.56123};
-const Double_t sigma_dedx_d[5] = {29.0934, -15.2229, 2.6452, 500.909, -5.07974};
-const Double_t sigma_dedx_t[5] = {28.3878, 3.69034, -4.49067, 0, 0};
-const Double_t offset_dedx_d = 5.84462;
-const Double_t offset_dedx_t = 14.4277;
-const Double_t sigma_dedx_ep = 7.8511;
-const Double_t sigma_dedx_em = 8.45029;
+// Default HypTPC dE/dx PID parameters (E72).
+// Runtime copy: TpcdEdxPid().
+const Double_t kDefaultConversionFactor = 7388.11; //HypTPC's ADC to <dE/dx>
+const Double_t kDefaultSigmaDedxPi[5] = {3.94842, 0.0138502, -0.110281, 12.6065, -10.9347};
+const Double_t kDefaultSigmaDedxK[5] = {6.24543, -3.21037, 1.52683, 127.099, -9.1004};
+const Double_t kDefaultSigmaDedxP[5] = {12.9717, -8.43799, 3.10608, 166.494, -6.56123};
+const Double_t kDefaultSigmaDedxD[5] = {29.0934, -15.2229, 2.6452, 500.909, -5.07974};
+const Double_t kDefaultSigmaDedxT[5] = {28.3878, 3.69034, -4.49067, 0, 0};
+const Double_t kDefaultOffsetDedxD = 5.84462;
+const Double_t kDefaultOffsetDedxT = 14.4277;
+const Double_t kDefaultOffsetDedxPi = 0.;
+const Double_t kDefaultOffsetDedxK = 0.;
+const Double_t kDefaultOffsetDedxP = 0.;
+const Double_t kDefaultSigmaDedxEp = 7.8511;
+const Double_t kDefaultSigmaDedxEm = 8.45029;
+const Double_t kDefaultWindowPi[2] = {-3., 3.};
+const Double_t kDefaultWindowP[2] = {-1.0, 6.};
+const Double_t kDefaultWindowK[2] = {-2., 2.};
+
+struct TpcdEdxPidParams
+{
+  Double_t conversion_factor;
+  Double_t sigma_dedx_pi[5];
+  Double_t sigma_dedx_k[5];
+  Double_t sigma_dedx_p[5];
+  Double_t sigma_dedx_d[5];
+  Double_t sigma_dedx_t[5];
+  Double_t offset_dedx_pi;
+  Double_t offset_dedx_k;
+  Double_t offset_dedx_p;
+  Double_t offset_dedx_d;
+  Double_t offset_dedx_t;
+  Double_t sigma_dedx_ep;
+  Double_t sigma_dedx_em;
+  Double_t window_pi[2];
+  Double_t window_p[2];
+  Double_t window_k[2];
+};
+
+void
+CopySigma5(Double_t dst[5], const Double_t src[5])
+{
+  std::memcpy(dst, src, 5 * sizeof(Double_t));
+}
+
+void
+CopyWindow2(Double_t dst[2], const Double_t src[2])
+{
+  dst[0] = src[0];
+  dst[1] = src[1];
+}
+
+TpcdEdxPidParams
+MakeDefaultTpcdEdxPidParams()
+{
+  TpcdEdxPidParams p;
+  p.conversion_factor = kDefaultConversionFactor;
+  CopySigma5(p.sigma_dedx_pi, kDefaultSigmaDedxPi);
+  CopySigma5(p.sigma_dedx_k, kDefaultSigmaDedxK);
+  CopySigma5(p.sigma_dedx_p, kDefaultSigmaDedxP);
+  CopySigma5(p.sigma_dedx_d, kDefaultSigmaDedxD);
+  CopySigma5(p.sigma_dedx_t, kDefaultSigmaDedxT);
+  p.offset_dedx_pi = kDefaultOffsetDedxPi;
+  p.offset_dedx_k = kDefaultOffsetDedxK;
+  p.offset_dedx_p = kDefaultOffsetDedxP;
+  p.offset_dedx_d = kDefaultOffsetDedxD;
+  p.offset_dedx_t = kDefaultOffsetDedxT;
+  p.sigma_dedx_ep = kDefaultSigmaDedxEp;
+  p.sigma_dedx_em = kDefaultSigmaDedxEm;
+  CopyWindow2(p.window_pi, kDefaultWindowPi);
+  CopyWindow2(p.window_p, kDefaultWindowP);
+  CopyWindow2(p.window_k, kDefaultWindowK);
+  return p;
+}
+
+TpcdEdxPidParams&
+TpcdEdxPid()
+{
+  static TpcdEdxPidParams params = MakeDefaultTpcdEdxPidParams();
+  return params;
+}
 
 const Double_t sigma_tof_pi[5] = {0.450116, 0.0918938, 2.46676e-06, -0.294671, 0.33648};
 const Double_t sigma_tof_k[5] = {-0.959259, 1.35794, -0.427667, 1.53197, -1.82723};
@@ -112,6 +184,7 @@ static void fcn_vertex(Int_t &npar, Double_t *gin, Double_t &f, Double_t *par, I
 //_____________________________________________________________________________
 namespace Kinematics
 {
+
 Double_t CalcTPCdEdxSigma(const Double_t sigma_par[5], Double_t poq)
 {
   const Double_t abspoq = TMath::Abs(poq);
@@ -123,16 +196,25 @@ Double_t CalcTPCdEdxSigma(const Double_t sigma_par[5], Double_t poq)
 Double_t
 MassSquare(Double_t p, Double_t path, Double_t time)
 {
-  if(time < 0) return qnan;
-  Double_t beta = path/time/MathTools::C();
-  return p*p*(1.-beta*beta)/beta/beta;
+  // m2 = p^2 * (1/beta^2 - 1),  beta = path / (c * time)
+  // path [mm], time [ns], p [GeV/c]; MathTools::C() is mm/ns
+  if (time < 0) return qnan;
+  const Double_t c_mm_per_ns = MathTools::C();
+  const Double_t beta = path / (time * c_mm_per_ns);
+  const Double_t beta2 = beta * beta;
+  return p * p * (1. / beta2 - 1.);
 }
 
 //_____________________________________________________________________________
 Double_t
 CalcTimeOfFlight(Double_t p, Double_t path, Double_t mass)
 {
-  return path*TMath::Sqrt(mass*mass+p*p)/p/MathTools::C();
+  // t = path / (beta * c),  beta = p / E,  E = sqrt(m^2 + p^2)
+  // path [mm], p/mass [GeV], return [ns]; MathTools::C() is mm/ns
+  const Double_t energy = TMath::Sqrt(mass * mass + p * p); // [GeV]
+  const Double_t beta = p / energy;
+  const Double_t c_mm_per_ns = MathTools::C();
+  return path / (beta * c_mm_per_ns);
 }
 
 //_____________________________________________________________________________
@@ -1259,10 +1341,10 @@ Int_t HypTPCdEdxPID(Double_t dedx, Double_t poq){
 Double_t HypTPCdEdxNsigmaProton(Double_t dedx, Double_t poq){
 
   const Double_t mp = 1000.0 * pdg::ProtonMass(); // [MeV/c^2]
-  Double_t par_p[2] = {conversion_factor, mp};
-  Double_t dedx_p = HypTPCBethe(&poq, par_p); //P10's <dE/dx>_p
+  Double_t par_p[2] = {TpcdEdxPid().conversion_factor, mp};
+  Double_t dedx_p = HypTPCBethe(&poq, par_p) + TpcdEdxPid().offset_dedx_p; // P10's <dE/dx>_p
   // 1 sigma of <dE/dx>_p
-  Double_t sigma_p = CalcTPCdEdxSigma(sigma_dedx_p, poq);
+  Double_t sigma_p = CalcTPCdEdxSigma(TpcdEdxPid().sigma_dedx_p, poq);
 
   Double_t nsigma = (dedx-dedx_p)/sigma_p;
   return nsigma;
@@ -1272,10 +1354,10 @@ Double_t HypTPCdEdxNsigmaProton(Double_t dedx, Double_t poq){
 Double_t HypTPCdEdxNsigmaDeutron(Double_t dedx, Double_t poq){
 
   const Double_t md = 1000.0 * pdg::DeuteronMass(); // [MeV/c^2]
-  Double_t par_d[2] = {conversion_factor, md};
-  Double_t dedx_d = HypTPCBethe(&poq, par_d) + offset_dedx_d; //P10's <dE/dx>_d
+  Double_t par_d[2] = {TpcdEdxPid().conversion_factor, md};
+  Double_t dedx_d = HypTPCBethe(&poq, par_d) + TpcdEdxPid().offset_dedx_d; //P10's <dE/dx>_d
   // 1 sigma of <dE/dx>_d
-  Double_t sigma_d = CalcTPCdEdxSigma(sigma_dedx_d, poq);
+  Double_t sigma_d = CalcTPCdEdxSigma(TpcdEdxPid().sigma_dedx_d, poq);
 
   Double_t nsigma = (dedx-dedx_d)/sigma_d;
   return nsigma;
@@ -1285,10 +1367,10 @@ Double_t HypTPCdEdxNsigmaDeutron(Double_t dedx, Double_t poq){
 Double_t HypTPCdEdxNsigmaTriton(Double_t dedx, Double_t poq){
 
   const Double_t mt = 1000.0 * pdg::TritonMass(); // [MeV/c^2]
-  Double_t par_t[2] = {conversion_factor, mt};
-  Double_t dedx_t = HypTPCBethe(&poq, par_t) + offset_dedx_t; //P10's <dE/dx>_t
+  Double_t par_t[2] = {TpcdEdxPid().conversion_factor, mt};
+  Double_t dedx_t = HypTPCBethe(&poq, par_t) + TpcdEdxPid().offset_dedx_t; //P10's <dE/dx>_t
   // 1 sigma of <dE/dx>_t
-  Double_t sigma_t = CalcTPCdEdxSigma(sigma_dedx_t, poq);
+  Double_t sigma_t = CalcTPCdEdxSigma(TpcdEdxPid().sigma_dedx_t, poq);
 
   Double_t nsigma = (dedx-dedx_t)/sigma_t;
   return nsigma;
@@ -1298,10 +1380,10 @@ Double_t HypTPCdEdxNsigmaTriton(Double_t dedx, Double_t poq){
 Double_t HypTPCdEdxNsigmaKaon(Double_t dedx, Double_t poq){
 
   const Double_t mk = 1000.0 * pdg::KaonMass(); // [MeV/c^2]
-  Double_t par_k[2] = {conversion_factor, mk};
-  Double_t dedx_k = HypTPCBethe(&poq, par_k); //P10's <dE/dx>_k
+  Double_t par_k[2] = {TpcdEdxPid().conversion_factor, mk};
+  Double_t dedx_k = HypTPCBethe(&poq, par_k) + TpcdEdxPid().offset_dedx_k; // P10's <dE/dx>_k
   // 1 sigma of <dE/dx>_k
-  Double_t sigma_k = CalcTPCdEdxSigma(sigma_dedx_k, poq);
+  Double_t sigma_k = CalcTPCdEdxSigma(TpcdEdxPid().sigma_dedx_k, poq);
 
   Double_t nsigma = (dedx-dedx_k)/sigma_k;
   return nsigma;
@@ -1311,10 +1393,10 @@ Double_t HypTPCdEdxNsigmaKaon(Double_t dedx, Double_t poq){
 Double_t HypTPCdEdxNsigmaPion(Double_t dedx, Double_t poq){
 
   const Double_t mpi = 1000.0 * pdg::PionMass(); // [MeV/c^2]
-  Double_t par_pi[2] = {conversion_factor, mpi};
-  Double_t dedx_pi = HypTPCBethe(&poq, par_pi); //P10's <dE/dx>_pi
+  Double_t par_pi[2] = {TpcdEdxPid().conversion_factor, mpi};
+  Double_t dedx_pi = HypTPCBethe(&poq, par_pi) + TpcdEdxPid().offset_dedx_pi; // P10's <dE/dx>_pi
   // 1 sigma of <dE/dx>_pi
-  Double_t sigma_pi = CalcTPCdEdxSigma(sigma_dedx_pi, poq);
+  Double_t sigma_pi = CalcTPCdEdxSigma(TpcdEdxPid().sigma_dedx_pi, poq);
 
   Double_t nsigma = (dedx-dedx_pi)/sigma_pi;
   return nsigma;
@@ -1324,10 +1406,10 @@ Double_t HypTPCdEdxNsigmaPion(Double_t dedx, Double_t poq){
 Double_t HypTPCdEdxNsigmaElectron(Double_t dedx, Double_t poq){
 
   const Double_t me = 1000.0 * pdg::ElectronMass(); // [MeV/c^2]
-  Double_t par_e[2] = {conversion_factor, me};
+  Double_t par_e[2] = {TpcdEdxPid().conversion_factor, me};
   Double_t dedx_e = HypTPCBethe(&poq, par_e); //P10's <dE/dx>_e
   // 1 sigma of <dE/dx>_e
-  Double_t sigma_dedx_e = poq>0 ? sigma_dedx_ep : sigma_dedx_em;
+  Double_t sigma_dedx_e = poq>0 ? TpcdEdxPid().sigma_dedx_ep : TpcdEdxPid().sigma_dedx_em;
 
   Double_t nsigma = (dedx-dedx_e)/sigma_dedx_e;
   return nsigma;
@@ -1336,16 +1418,16 @@ Double_t HypTPCdEdxNsigmaElectron(Double_t dedx, Double_t poq){
 Double_t HypTPCdEdxPion(Double_t poq){
 
   const Double_t mpi = 1000.0 * pdg::PionMass(); // [MeV/c^2]
-  Double_t par_pi[2] = {conversion_factor, mpi};
-  Double_t dedx_pi = HypTPCBethe(&poq, par_pi); //P10's <dE/dx>_pi
+  Double_t par_pi[2] = {TpcdEdxPid().conversion_factor, mpi};
+  Double_t dedx_pi = HypTPCBethe(&poq, par_pi) + TpcdEdxPid().offset_dedx_pi; // P10's <dE/dx>_pi
   return dedx_pi;
 }
 //_____________________________________________________________________________
 Double_t HypTPCdEdxKaon(Double_t poq){
 
   const Double_t mk = 1000.0 * pdg::KaonMass(); // [MeV/c^2]
-  Double_t par_k[2] = {conversion_factor, mk};
-  Double_t dedx_k = HypTPCBethe(&poq, par_k); //P10's <dE/dx>_k
+  Double_t par_k[2] = {TpcdEdxPid().conversion_factor, mk};
+  Double_t dedx_k = HypTPCBethe(&poq, par_k) + TpcdEdxPid().offset_dedx_k; // P10's <dE/dx>_k
   return dedx_k;
 }
 
@@ -1353,8 +1435,8 @@ Double_t HypTPCdEdxKaon(Double_t poq){
 Double_t HypTPCdEdxProton(Double_t poq){
 
   const Double_t mp = 1000.0 * pdg::ProtonMass(); // [MeV/c^2]
-  Double_t par_p[2] = {conversion_factor, mp};
-  Double_t dedx_p = HypTPCBethe(&poq, par_p); //P10's <dE/dx>_p
+  Double_t par_p[2] = {TpcdEdxPid().conversion_factor, mp};
+  Double_t dedx_p = HypTPCBethe(&poq, par_p) + TpcdEdxPid().offset_dedx_p; // P10's <dE/dx>_p
   return dedx_p;
 }
 
@@ -1362,7 +1444,7 @@ Double_t HypTPCdEdxProton(Double_t poq){
 Double_t HypTPCdEdxDeutron(Double_t poq){
 
   const Double_t md = 1000.0 * pdg::DeuteronMass(); // [MeV/c^2]
-  Double_t par_d[2] = {conversion_factor, md};
+  Double_t par_d[2] = {TpcdEdxPid().conversion_factor, md};
   Double_t dedx_d = HypTPCBethe(&poq, par_d); //P10's <dE/dx>_d
   return dedx_d;
 }
@@ -1370,7 +1452,7 @@ Double_t HypTPCdEdxDeutron(Double_t poq){
 //_____________________________________________________________________________
 Double_t HypTPCdEdxElectron(Double_t poq){
   const Double_t me = 1000.0 * pdg::ElectronMass(); // [MeV/c^2]
-  Double_t par_e[2] = {conversion_factor, me};
+  Double_t par_e[2] = {TpcdEdxPid().conversion_factor, me};
   Double_t dedx_e = HypTPCBethe(&poq, par_e); //P10's <dE/dx>_e
   return dedx_e;
 }
@@ -1385,7 +1467,7 @@ Double_t HypTPCHTOFNsigmaProton(Double_t poq, Double_t tracklength, Double_t tof
   Double_t sigma_p = (sigma_tof_p[0] + sigma_tof_p[1]*TMath::Abs(mom) +
                       sigma_tof_p[2]*mom*mom + sigma_tof_p[3]*TMath::Exp(sigma_tof_p[4]*TMath::Abs(mom)));
 
-  double nsigma = (inverse_beta-inverse_beta_p)/sigma_p;
+  Double_t nsigma = (inverse_beta-inverse_beta_p)/sigma_p;
   return nsigma;
 }
 
@@ -1399,7 +1481,7 @@ Double_t HypTPCHTOFNsigmaDeutron(Double_t poq, Double_t tracklength, Double_t to
   Double_t sigma_d = (sigma_tof_d[0] + sigma_tof_d[1]*TMath::Abs(mom) +
                       sigma_tof_d[2]*mom*mom + sigma_tof_d[3]*TMath::Exp(sigma_tof_d[4]*TMath::Abs(mom)));
 
-  double nsigma = (inverse_beta-inverse_beta_d)/sigma_d;
+  Double_t nsigma = (inverse_beta-inverse_beta_d)/sigma_d;
   return nsigma;
 }
 
@@ -1413,7 +1495,7 @@ Double_t HypTPCHTOFNsigmaTriton(Double_t poq, Double_t tracklength, Double_t tof
   Double_t sigma_t = (sigma_tof_t[0] + sigma_tof_t[1]*TMath::Abs(mom) +
                       sigma_tof_t[2]*mom*mom + sigma_tof_t[3]*TMath::Exp(sigma_tof_t[4]*TMath::Abs(mom)));
 
-  double nsigma = (inverse_beta-inverse_beta_t)/sigma_t;
+  Double_t nsigma = (inverse_beta-inverse_beta_t)/sigma_t;
   return nsigma;
 }
 
@@ -1427,7 +1509,7 @@ Double_t HypTPCHTOFNsigmaKaon(Double_t poq, Double_t tracklength, Double_t tof){
   Double_t sigma_k = (sigma_tof_k[0] + sigma_tof_k[1]*TMath::Abs(mom) +
                       sigma_tof_k[2]*mom*mom + sigma_tof_k[3]*TMath::Exp(sigma_tof_k[4]*TMath::Abs(mom)));
 
-  double nsigma = (inverse_beta-inverse_beta_k)/sigma_k;
+  Double_t nsigma = (inverse_beta-inverse_beta_k)/sigma_k;
   return nsigma;
 }
 
@@ -1441,7 +1523,7 @@ Double_t HypTPCHTOFNsigmaPion(Double_t poq, Double_t tracklength, Double_t tof){
   Double_t sigma_pi = (sigma_tof_pi[0] + sigma_tof_pi[1]*TMath::Abs(mom) +
                        sigma_tof_pi[2]*mom*mom + sigma_tof_pi[3]*TMath::Exp(sigma_tof_pi[4]*TMath::Abs(mom)));
 
-  double nsigma = (inverse_beta-inverse_beta_pi)/sigma_pi;
+  Double_t nsigma = (inverse_beta-inverse_beta_pi)/sigma_pi;
   return nsigma;
 }
 
@@ -1454,7 +1536,7 @@ Double_t HypTPCHTOFNsigmaElectron(Double_t poq, Double_t tracklength, Double_t t
   Double_t inverse_beta_e = TMath::Sqrt(me*me + mom*mom)/mom;
   Double_t sigma_e = poq>0 ? sigma_tof_ep : sigma_tof_em;
 
-  double nsigma = (inverse_beta-inverse_beta_e)/sigma_e;
+  Double_t nsigma = (inverse_beta-inverse_beta_e)/sigma_e;
   if(poq>0) nsigma = (inverse_beta-inverse_beta_e-offset_tof_ep)/sigma_e;
   return nsigma;
 }
@@ -1468,7 +1550,7 @@ Double_t HypTPCHTOFNsigmaProton(Double_t poq, Double_t inverse_beta){
   Double_t sigma_p = (sigma_tof_p[0] + sigma_tof_p[1]*TMath::Abs(mom) +
                       sigma_tof_p[2]*mom*mom + sigma_tof_p[3]*TMath::Exp(sigma_tof_p[4]*TMath::Abs(mom)));
 
-  double nsigma = (inverse_beta-inverse_beta_p)/sigma_p;
+  Double_t nsigma = (inverse_beta-inverse_beta_p)/sigma_p;
   return nsigma;
 }
 
@@ -1481,7 +1563,7 @@ Double_t HypTPCHTOFNsigmaDeutron(Double_t poq, Double_t inverse_beta){
   Double_t sigma_d = (sigma_tof_d[0] + sigma_tof_d[1]*TMath::Abs(mom) +
                       sigma_tof_d[2]*mom*mom + sigma_tof_d[3]*TMath::Exp(sigma_tof_d[4]*TMath::Abs(mom)));
 
-  double nsigma = (inverse_beta-inverse_beta_d)/sigma_d;
+  Double_t nsigma = (inverse_beta-inverse_beta_d)/sigma_d;
   return nsigma;
 }
 
@@ -1494,7 +1576,7 @@ Double_t HypTPCHTOFNsigmaTriton(Double_t poq, Double_t inverse_beta){
   Double_t sigma_t = (sigma_tof_t[0] + sigma_tof_t[1]*TMath::Abs(mom) +
                       sigma_tof_t[2]*mom*mom + sigma_tof_t[3]*TMath::Exp(sigma_tof_t[4]*TMath::Abs(mom)));
 
-  double nsigma = (inverse_beta-inverse_beta_t)/sigma_t;
+  Double_t nsigma = (inverse_beta-inverse_beta_t)/sigma_t;
   return nsigma;
 }
 
@@ -1507,7 +1589,7 @@ Double_t HypTPCHTOFNsigmaKaon(Double_t poq, Double_t inverse_beta){
   Double_t sigma_k = (sigma_tof_k[0] + sigma_tof_k[1]*TMath::Abs(mom) +
                       sigma_tof_k[2]*mom*mom + sigma_tof_k[3]*TMath::Exp(sigma_tof_k[4]*TMath::Abs(mom)));
 
-  double nsigma = (inverse_beta-inverse_beta_k)/sigma_k;
+  Double_t nsigma = (inverse_beta-inverse_beta_k)/sigma_k;
   return nsigma;
 }
 
@@ -1520,7 +1602,7 @@ Double_t HypTPCHTOFNsigmaPion(Double_t poq, Double_t inverse_beta){
   Double_t sigma_pi = (sigma_tof_pi[0] + sigma_tof_pi[1]*TMath::Abs(mom) +
                        sigma_tof_pi[2]*mom*mom + sigma_tof_pi[3]*TMath::Exp(sigma_tof_pi[4]*TMath::Abs(mom)));
 
-  double nsigma = (inverse_beta-inverse_beta_pi)/sigma_pi;
+  Double_t nsigma = (inverse_beta-inverse_beta_pi)/sigma_pi;
   return nsigma;
 }
 
@@ -1532,7 +1614,7 @@ Double_t HypTPCHTOFNsigmaElectron(Double_t poq, Double_t inverse_beta){
   Double_t inverse_beta_e = TMath::Sqrt(me*me + mom*mom)/mom;
   Double_t sigma_e = poq>0 ? sigma_tof_ep : sigma_tof_em;
 
-  double nsigma = (inverse_beta-inverse_beta_e)/sigma_e;
+  Double_t nsigma = (inverse_beta-inverse_beta_e)/sigma_e;
   if(poq>0) nsigma = (inverse_beta-inverse_beta_e-offset_tof_ep)/sigma_e;
   return nsigma;
 }
@@ -1565,17 +1647,17 @@ Int_t HypTPCdEdxPID(Double_t dedx, Double_t poq){
 
   const Double_t mpi = 1000.0 * pdg::PionMass();   // [MeV/c^2]
   const Double_t mp  = 1000.0 * pdg::ProtonMass(); // [MeV/c^2]
-  Double_t par_pi[2] = {conversion_factor, mpi};
-  Double_t dedx_pi = HypTPCBethe(&poq, par_pi);
-  Double_t sigma_pi = CalcTPCdEdxSigma(sigma_dedx_pi, poq);
+  Double_t par_pi[2] = {TpcdEdxPid().conversion_factor, mpi};
+  Double_t dedx_pi = HypTPCBethe(&poq, par_pi) + TpcdEdxPid().offset_dedx_pi;
+  Double_t sigma_pi = CalcTPCdEdxSigma(TpcdEdxPid().sigma_dedx_pi, poq);
   Double_t nsigma_pi = HypTPCdEdxNsigmaPion(dedx, poq);
-  Double_t window_pi[2] = {-3., 3.}; //E42, E72
+  Double_t window_pi[2] = {TpcdEdxPid().window_pi[0], TpcdEdxPid().window_pi[1]};
 
-  Double_t par_p[2] = {conversion_factor, mp};
-  Double_t dedx_p = HypTPCBethe(&poq, par_p);
-  Double_t sigma_p = CalcTPCdEdxSigma(sigma_dedx_p, poq);
+  Double_t par_p[2] = {TpcdEdxPid().conversion_factor, mp};
+  Double_t dedx_p = HypTPCBethe(&poq, par_p) + TpcdEdxPid().offset_dedx_p;
+  Double_t sigma_p = CalcTPCdEdxSigma(TpcdEdxPid().sigma_dedx_p, poq);
   Double_t nsigma_p = HypTPCdEdxNsigmaProton(dedx, poq);
-  Double_t window_p[2] = {-1.0, 6.}; // E72 lower bound; current PID uses only this bound
+  Double_t window_p[2] = {TpcdEdxPid().window_p[0], TpcdEdxPid().window_p[1]}; // current PID uses only the lower bound
 
   // Keep the pion-proton separation estimate for diagnostics, but do not use
   // it to choose between the pion and proton PID windows.
@@ -1590,8 +1672,7 @@ Int_t HypTPCdEdxPID(Double_t dedx, Double_t poq){
 
   //for Kaon candidate selection
   Double_t nsigma_k = HypTPCdEdxNsigmaKaon(dedx, poq);
-  //Double_t window_k[2] = {-3., 3.}; //E42
-  Double_t window_k[2] = {-2., 2.}; //E72
+  Double_t window_k[2] = {TpcdEdxPid().window_k[0], TpcdEdxPid().window_k[1]};
   if(nsigma_k>window_k[0] && nsigma_k<window_k[1]) pid[1] = 1;
 
   Int_t output = pid[0] + pid[1]*2 + pid[2]*4;
