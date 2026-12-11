@@ -35,8 +35,10 @@
 #include <UnpackerConfig.hh>
 #include <UnpackerManager.hh>
 #include <UnpackerXMLReadDigit.hh>
+#include <std_ostream.hh>
 
 #define UNIQUEBHT  0
+#define BH2PHCWINDOW  1
 
 namespace
 {
@@ -47,23 +49,21 @@ const auto& gHodo = HodoParamMan::GetInstance();
 using root::HF1;
 using root::HF2;
 
-#if UNIQUEBHT
-// Both U/D raw TDCs of paired entry j in BHT_TDC → kBoth;
-// otherwise → kNotBoth; raw TDC not recovered → kUnknown.
-enum class BhtWindowStatus { kBoth, kNotBoth, kUnknown };
+#if UNIQUEBHT || BH2PHCWINDOW
+enum class HodoEntryWindowStatus { kBoth, kNotBoth, kUnknown };
 
 //_____________________________________________________________________________
-BhtWindowStatus
-BhtEntryWindowStatus(const HodoHit* hit, Int_t j)
+HodoEntryWindowStatus
+HodoEntryWindowStatusOf(const HodoHit* hit, Int_t j, const Char_t* tdc_key)
 {
   const auto* raw = hit->GetRawHit();
-  if (!raw) return BhtWindowStatus::kUnknown;
+  if (!raw) return HodoEntryWindowStatus::kUnknown;
   const Int_t id = raw->DetectorId();
   const Int_t plane = raw->PlaneId();
   const Int_t seg = raw->SegmentId();
   for (const auto ch : {HodoRawHit::kUp, HodoRawHit::kDown}) {
     const Double_t time = hit->GetT(ch, j);
-    if (!TMath::Finite(time)) return BhtWindowStatus::kUnknown;
+    if (!TMath::Finite(time)) return HodoEntryWindowStatus::kUnknown;
     Bool_t found = false;
     Bool_t in_range = false;
     for (const auto& tdc : raw->GetArrayTdcLeading(ch)) {
@@ -71,13 +71,36 @@ BhtEntryWindowStatus(const HodoHit* hit, Int_t j)
       if (!gHodo.GetTime(id, plane, seg, ch, tdc, t)) continue;
       if (t != time) continue;
       found = true;
-      in_range = gUser.IsInRange("BHT_TDC", tdc);
+      in_range = gUser.IsInRange(tdc_key, tdc);
       break;
     }
-    if (!found) return BhtWindowStatus::kUnknown;
-    if (!in_range) return BhtWindowStatus::kNotBoth;
+    if (!found) return HodoEntryWindowStatus::kUnknown;
+    if (!in_range) return HodoEntryWindowStatus::kNotBoth;
   }
-  return BhtWindowStatus::kBoth;
+  return HodoEntryWindowStatus::kBoth;
+}
+#endif
+
+#if BH2PHCWINDOW
+struct Bh2PhcPairStats {
+  Long64_t accepted = 0;
+  Long64_t rejected = 0;
+  ~Bh2PhcPairStats()
+  {
+    if (accepted + rejected == 0) return;
+    hddaq::cerr << "#I BH2PHCWINDOW BTOF pairs"
+                << " accepted=" << accepted
+                << " rejected=" << rejected
+                << std::endl;
+  }
+};
+
+//_____________________________________________________________________________
+Bh2PhcPairStats&
+Bh2PhcPairStatsRef()
+{
+  static Bh2PhcPairStats stats;
+  return stats;
 }
 #endif
 }
@@ -687,12 +710,13 @@ EventAnalyzer::HodoHit(const HodoAnalyzer& hodoAna, beam::EBeamFlag beam_flag)
         const auto& hit1 = hodoAna.GetHit("BHT", i1);
         const Int_t seg1 = hit1->SegmentId();
         for (Int_t j1 = 0, m1 = hit1->GetEntries(); j1 < m1; ++j1) {
-          const auto status = BhtEntryWindowStatus(hit1, j1);
-          if (status == BhtWindowStatus::kUnknown) {
+          const auto status =
+            HodoEntryWindowStatusOf(hit1, j1, "BHT_TDC");
+          if (status == HodoEntryWindowStatus::kUnknown) {
             unknown_seg[seg1] = true;
             break;
           }
-          if (status == BhtWindowStatus::kBoth)
+          if (status == HodoEntryWindowStatus::kBoth)
             in_window[seg1].push_back(j1);
         }
       }
@@ -738,6 +762,19 @@ EventAnalyzer::HodoHit(const HodoAnalyzer& hodoAna, beam::EBeamFlag beam_flag)
                 HF1(Form("T0_seg%d_TimeOffset%s", seg2, b), mt2 - mt1);
               if(name == "CVC" && !gUser.IsInRange("CVC_TimeDiff", hit1->TimeDiff(j1)))
                  continue;
+#if BH2PHCWINDOW
+              // Skip PHC BTOF fills when BH2 entry is outside BH2_TDC;
+              // keep T0_TimeOffset and CVC/FTOF above/elsewhere.
+              if (name == "BHT") {
+                const auto bh2_status =
+                  HodoEntryWindowStatusOf(hit2, j2, "BH2_TDC");
+                if (bh2_status != HodoEntryWindowStatus::kBoth) {
+                  ++Bh2PhcPairStatsRef().rejected;
+                  continue;
+                }
+                ++Bh2PhcPairStatsRef().accepted;
+              }
+#endif
 #if UNIQUEBHT
               // Skip PHC fills for non-unique BHT segments; keep T0_TimeOffset above.
               if (name == "BHT") {
