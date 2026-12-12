@@ -324,11 +324,58 @@ SetupReader(Int_t index, const std::string& label)
 }
 
 //______________________________________________________________________________
+// SetBranch tracks allocations so ReleaseAllBranches can free them without each
+// Dst listing input pointers. Call ReleaseTreeReaders before deleting TFiles.
+struct BranchReleaseSlot
+{
+  void* address; // T** of the caller's TTreeReaderValue*<T>
+  void (*release)(void* address);
+};
+
+inline std::vector<BranchReleaseSlot>&
+BranchReleaseSlots()
+{
+  static std::vector<BranchReleaseSlot> slots;
+  return slots;
+}
+
+//______________________________________________________________________________
 template <class T>
 inline void SetBranch(TTreeReader* reader, const Char_t* name, T*& ptr)
 {
   using ValueType = typename std::decay<decltype(**ptr)>::type;
   ptr = new TTreeReaderValue<ValueType>(*reader, name);
+  BranchReleaseSlots().push_back({
+    &ptr,
+    [](void* address) {
+      auto** p = static_cast<T**>(address);
+      delete *p;
+      *p = nullptr;
+    }
+  });
+}
+
+//______________________________________________________________________________
+inline void
+ReleaseAllBranches()
+{
+  auto& slots = BranchReleaseSlots();
+  for (auto it = slots.rbegin(); it != slots.rend(); ++it) {
+    if (it->address && it->release)
+      it->release(it->address);
+  }
+  slots.clear();
+}
+
+//______________________________________________________________________________
+inline void
+ReleaseTreeReaders()
+{
+  ReleaseAllBranches();
+  for (auto*& reader : TTreeReaderCont) {
+    delete reader;
+    reader = nullptr;
+  }
 }
 
 // USER param: "Key" (presence only) or "Key-N" (at least N values in USER file).
