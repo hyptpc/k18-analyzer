@@ -7,11 +7,12 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <string>
+#include <vector>
 
 #include <std_ostream.hh>
 
-//#include "ConfMan.hh"
 #include "FuncName.hh"
 
 #define DebugDisp 0
@@ -21,12 +22,10 @@
 #include <TH2.h>
 #endif
 
-//namespace
-//{
-//const auto& gConf = ConfMan::GetInstance();
-//const auto& valueNMR  = ConfMan::Get<Double_t>("FLDNMR");
-//const auto& valueCalc = ConfMan::Get<Double_t>("FLDCALC");
-//}
+namespace
+{
+constexpr Double_t kGridTolFrac = 1.e-6;
+}
 
 //_____________________________________________________________________________
 S2sFieldMap::S2sFieldMap(const TString& file_name)
@@ -36,12 +35,15 @@ S2sFieldMap::S2sFieldMap(const TString& file_name)
     Nx(0),
     Ny(0),
     Nz(0),
-    X0(),
-    Y0(),
-    Z0(),
-    dX(),
-    dY(),
-    dZ()
+    X0(0.),
+    Y0(0.),
+    Z0(0.),
+    dX(0.),
+    dY(0.),
+    dZ(0.),
+    // Explicit field-off default so Initialize never reads an unset scale.
+    valueMeasure(0.),
+    valueCalc(0.)
 {
 }
 
@@ -53,17 +55,16 @@ S2sFieldMap::S2sFieldMap(const TString& file_name, const Double_t measure, const
     Nx(0),
     Ny(0),
     Nz(0),
-    X0(),
-    Y0(),
-    Z0(),
-    dX(),
-    dY(),
-    dZ(),
+    X0(0.),
+    Y0(0.),
+    Z0(0.),
+    dX(0.),
+    dY(0.),
+    dZ(0.),
     valueMeasure(measure),
     valueCalc(calc)
 {
 }
-
 
 //_____________________________________________________________________________
 S2sFieldMap::~S2sFieldMap()
@@ -72,53 +73,105 @@ S2sFieldMap::~S2sFieldMap()
 }
 
 //_____________________________________________________________________________
+void
+S2sFieldMap::ResetState()
+{
+  ClearField();
+  Nx = Ny = Nz = 0;
+  X0 = Y0 = Z0 = 0.;
+  dX = dY = dZ = 0.;
+  m_is_ready = false;
+}
+
+//_____________________________________________________________________________
+Bool_t
+S2sFieldMap::FailInit(const TString& where, const TString& message)
+{
+  hddaq::cerr << FUNC_NAME << " " << m_file_name
+              << " [" << where << "] " << message << std::endl;
+  ResetState();
+  return false;
+}
+
+//_____________________________________________________________________________
 Bool_t
 S2sFieldMap::Initialize()
 {
-  std::ifstream ifs(m_file_name);
-  if(!ifs.is_open()){
+  std::ifstream ifs(m_file_name.Data());
+  if (!ifs.is_open()) {
     hddaq::cerr << FUNC_NAME << " file open fail : "
-		<< m_file_name << std::endl;
+                << m_file_name << std::endl;
     return false;
   }
 
-  if(m_is_ready){
+  if (m_is_ready) {
     hddaq::cerr << FUNC_NAME
-		<< " already initialied" << std::endl;
+                << " already initialied" << std::endl;
     return false;
   }
 
-  ClearField();
+  ResetState();
 
-  if(!(ifs >> Nx >> Ny >> Nz >> X0 >> Y0 >> Z0 >> dX >> dY >> dZ)){
-    hddaq::cerr << FUNC_NAME << " invalid format" << std::endl;
-    return false;
+  if (!(ifs >> Nx >> Ny >> Nz >> X0 >> Y0 >> Z0 >> dX >> dY >> dZ)) {
+    return FailInit("header", "invalid format");
   }
 
-  if(Nx<0 || Ny<0 || Nz<0){
-    hddaq::cerr << FUNC_NAME << " Nx, Ny, Nz must be positive" << std::endl;
-    return false;
+  if (Nx <= 0 || Ny <= 0 || Nz <= 0) {
+    return FailInit("header",
+                    Form("Nx, Ny, Nz must be positive (got %d %d %d)",
+                         Nx, Ny, Nz));
+  }
+  if (!std::isfinite(X0) || !std::isfinite(Y0) || !std::isfinite(Z0) ||
+      !std::isfinite(dX) || !std::isfinite(dY) || !std::isfinite(dZ)) {
+    return FailInit("header", "origin or spacing is not finite");
+  }
+  if (dX == 0. || dY == 0. || dZ == 0.) {
+    return FailInit("header", "spacing dX, dY, dZ must be non-zero");
   }
 
-  B.resize(Nx);
-  for(Int_t ix=0; ix<Nx; ++ix){
-    B[ix].resize(Ny);
-    for(Int_t iy=0; iy<Ny; ++iy){
-      B[ix][iy].resize(Nz);
+  // Explicit zero scale: keep legacy field-off path (init ok, not ready).
+  // Allocate a zero grid so GetFieldValue stays safe with header dimensions.
+  if (valueCalc == 0. || valueMeasure == 0.) {
+    if (!std::isfinite(valueCalc) || !std::isfinite(valueMeasure)) {
+      return FailInit("scale",
+                      Form("non-finite scale (Calc=%g Measure=%g)",
+                           valueCalc, valueMeasure));
     }
-  }
-
-  if(valueCalc==0. || !std::isfinite(valueCalc) ||
-     valueMeasure==0.  || !std::isfinite(valueMeasure) ){
+    B.assign(static_cast<std::size_t>(Nx),
+             std::vector<std::vector<XYZ>>(
+               static_cast<std::size_t>(Ny),
+               std::vector<XYZ>(static_cast<std::size_t>(Nz), XYZ{0., 0., 0.})));
     hddaq::cout << FUNC_NAME << " S2sField is zero : "
                 << " Calc = " << valueCalc
                 << " Measure = " << valueMeasure << std::endl
                 << " -> skip reading fieldmap" << std::endl;
+    m_is_ready = false;
     return true;
   }
-  const Double_t factor = valueMeasure/valueCalc;
+  if (!std::isfinite(valueCalc) || !std::isfinite(valueMeasure)) {
+    return FailInit("scale",
+                    Form("non-finite scale (Calc=%g Measure=%g)",
+                         valueCalc, valueMeasure));
+  }
+  const Double_t factor = valueMeasure / valueCalc;
+  if (!std::isfinite(factor)) {
+    return FailInit("scale",
+                    Form("non-finite scale ratio Measure/Calc=%g/%g",
+                         valueMeasure, valueCalc));
+  }
 
-  Double_t x, y, z, bx, by, bz;
+  const Long64_t n_expected =
+    static_cast<Long64_t>(Nx) * static_cast<Long64_t>(Ny) *
+    static_cast<Long64_t>(Nz);
+  if (n_expected <= 0) {
+    return FailInit("header", "grid size overflow or empty");
+  }
+
+  B.assign(static_cast<std::size_t>(Nx),
+           std::vector<std::vector<XYZ>>(
+             static_cast<std::size_t>(Ny),
+             std::vector<XYZ>(static_cast<std::size_t>(Nz), XYZ{0., 0., 0.})));
+  std::vector<char> filled(static_cast<std::size_t>(n_expected), 0);
 
   hddaq::cout << " reading fieldmap " << std::flush;
 
@@ -129,25 +182,79 @@ S2sFieldMap::Initialize()
   h1->SetStats(0);
 #endif
 
-  Int_t line = 0;
-  while(ifs.good()){
-    if(line++%1000000==0)
-      hddaq::cout << "." << std::flush;
-    ifs >> x >> y >> z >> bx >> by >> bz;
-    Int_t ix = Int_t((x-X0+0.1*dX)/dX);
-    Int_t iy = Int_t((y-Y0+0.1*dY)/dY);
-    Int_t iz = Int_t((z-Z0+0.1*dZ)/dZ);
-    if(ix>=0 && ix<Nx && iy>=0 && iy<Ny && iz>=0 && iz<Nz){
-      B[ix][iy][iz].x = bx*factor;
-      B[ix][iy][iz].y = by*factor;
-      B[ix][iy][iz].z = bz*factor;
-#if DebugDisp
-      if(TMath::Abs(y) < 1.) h1->Fill(z, x, by);
-#endif
+  const Double_t tol_x = kGridTolFrac * std::abs(dX);
+  const Double_t tol_y = kGridTolFrac * std::abs(dY);
+  const Double_t tol_z = kGridTolFrac * std::abs(dZ);
+
+  Long64_t n_read = 0;
+  for (;;) {
+    Double_t x = 0., y = 0., z = 0., bx = 0., by = 0., bz = 0.;
+    if (!(ifs >> x >> y >> z >> bx >> by >> bz)) {
+      if (ifs.eof() && !ifs.bad())
+        break;
+      return FailInit(Form("line %lld", static_cast<long long>(n_read + 1)),
+                      "invalid data row or premature end of file");
     }
-    // else{
-    //   hddaq::cerr << FUNC_NAME << " out of range : " << std::endl;
-    // }
+    ++n_read;
+    if (n_read % 1000000 == 0)
+      hddaq::cout << "." << std::flush;
+
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+        !std::isfinite(bx) || !std::isfinite(by) || !std::isfinite(bz)) {
+      return FailInit(Form("line %lld", static_cast<long long>(n_read)),
+                      "non-finite position or field value");
+    }
+
+    const Int_t ix = static_cast<Int_t>(std::llround((x - X0) / dX));
+    const Int_t iy = static_cast<Int_t>(std::llround((y - Y0) / dY));
+    const Int_t iz = static_cast<Int_t>(std::llround((z - Z0) / dZ));
+    if (ix < 0 || ix >= Nx || iy < 0 || iy >= Ny || iz < 0 || iz >= Nz) {
+      return FailInit(Form("line %lld", static_cast<long long>(n_read)),
+                      Form("grid index out of range (%d,%d,%d)", ix, iy, iz));
+    }
+
+    const Double_t x_exp = X0 + dX * ix;
+    const Double_t y_exp = Y0 + dY * iy;
+    const Double_t z_exp = Z0 + dZ * iz;
+    if (std::abs(x - x_exp) > tol_x ||
+        std::abs(y - y_exp) > tol_y ||
+        std::abs(z - z_exp) > tol_z) {
+      return FailInit(Form("line %lld", static_cast<long long>(n_read)),
+                      "coordinates do not match grid axes");
+    }
+
+    const Long64_t flat =
+      (static_cast<Long64_t>(ix) * Ny + iy) * Nz + iz;
+    if (filled[static_cast<std::size_t>(flat)]) {
+      return FailInit(Form("line %lld", static_cast<long long>(n_read)),
+                      Form("duplicate cell (%d,%d,%d)", ix, iy, iz));
+    }
+    filled[static_cast<std::size_t>(flat)] = 1;
+
+    B[static_cast<std::size_t>(ix)][static_cast<std::size_t>(iy)]
+     [static_cast<std::size_t>(iz)].x = bx * factor;
+    B[static_cast<std::size_t>(ix)][static_cast<std::size_t>(iy)]
+     [static_cast<std::size_t>(iz)].y = by * factor;
+    B[static_cast<std::size_t>(ix)][static_cast<std::size_t>(iy)]
+     [static_cast<std::size_t>(iz)].z = bz * factor;
+
+#if DebugDisp
+    if (TMath::Abs(y) < 1.) h1->Fill(z, x, by);
+#endif
+  }
+
+  if (n_read != n_expected) {
+    return FailInit("data",
+                    Form("expected %lld cells, got %lld",
+                         static_cast<long long>(n_expected),
+                         static_cast<long long>(n_read)));
+  }
+  for (Long64_t i = 0; i < n_expected; ++i) {
+    if (!filled[static_cast<std::size_t>(i)]) {
+      return FailInit("data",
+                      Form("missing cell flat-index %lld",
+                           static_cast<long long>(i)));
+    }
   }
 
 #if DebugDisp
@@ -176,16 +283,16 @@ S2sFieldMap::GetFieldValue(const Double_t pointCM[3],
   iz1 = Int_t((zt-Z0)/dZ);
 
   Double_t wx1, wx2, wy1, wy2, wz1, wz2;
-  if(ix1<0) { ix1=ix2=0; wx1=1.; wx2=0.; }
-  else if(ix1>=Nx-1) { ix1=ix2=Nx-1; wx1=1.; wx2=0.; }
+  if (ix1<0) { ix1=ix2=0; wx1=1.; wx2=0.; }
+  else if (ix1>=Nx-1) { ix1=ix2=Nx-1; wx1=1.; wx2=0.; }
   else { ix2=ix1+1; wx1=(X0+dX*ix2-xt)/dX; wx2=1.-wx1; }
 
-  if(iy1<0) { iy1=iy2=0; wy1=1.; wy2=0.; }
-  else if(iy1>=Ny-1) { iy1=iy2=Ny-1; wy1=1.; wy2=0.; }
+  if (iy1<0) { iy1=iy2=0; wy1=1.; wy2=0.; }
+  else if (iy1>=Ny-1) { iy1=iy2=Ny-1; wy1=1.; wy2=0.; }
   else { iy2=iy1+1; wy1=(Y0+dY*iy2-yt)/dY; wy2=1.-wy1; }
 
-  if(iz1<0) { iz1=iz2=0; wz1=1.; wz2=0.; }
-  else if(iz1>=Nz-1) { iz1=iz2=Nz-1; wz1=1.; wz2=0.; }
+  if (iz1<0) { iz1=iz2=0; wz1=1.; wz2=0.; }
+  else if (iz1>=Nz-1) { iz1=iz2=Nz-1; wz1=1.; wz2=0.; }
   else { iz2=iz1+1; wz1=(Z0+dZ*iz2-zt)/dZ; wz2=1.-wz1; }
 
   Double_t bx1 = wx1*wy1*B[ix1][iy1][iz1].x + wx1*wy2*B[ix1][iy2][iz1].x
@@ -218,11 +325,6 @@ S2sFieldMap::GetFieldValue(const Double_t pointCM[3],
 void
 S2sFieldMap::ClearField()
 {
-  for(Int_t ix=0; ix<Nx; ++ix){
-    for(Int_t iy=0; iy<Ny; ++iy){
-      B[ix][iy].clear();
-    }
-    B[ix].clear();
-  }
+  // Use B.size(), not Nx/Ny: header may be set before B is allocated.
   B.clear();
 }

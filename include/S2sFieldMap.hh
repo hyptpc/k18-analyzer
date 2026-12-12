@@ -47,6 +47,8 @@ public:
 
 private:
   void ClearField();
+  void ResetState();
+  Bool_t FailInit(const TString& where, const TString& message);
 };
 
 //_____________________________________________________________________________
