@@ -56,6 +56,28 @@ const Int_t DetIdScaler    =  91;
 const Int_t DetIdTrigFlag  =  99;
 const Int_t NumOfSegTrigFlag = 32;
 
+// BH2 slabs in the BH2 local-x frame [mm]. Index is 0-origin and
+// increases toward +x. Width is the scintillator size; centers are
+// the measured positions, so the pitch is not equal to the width.
+const Double_t BH2SegWidth = 14.0;
+const Double_t BH2SegCenter[NumOfSegBH2] = {
+  -101.44, // 0
+   -86.45, // 1
+   -72.13, // 2
+   -58.06, // 3
+   -43.67, // 4
+   -29.14, // 5
+   -14.65, // 6
+    -0.09, // 7
+    14.56, // 8
+    29.23, // 9
+    43.86, // 10
+    58.33, // 11
+    72.81, // 12
+    87.31, // 13
+   101.74  // 14
+};
+
 enum EHodoscope {
   kBHT, kBH2, kBAC,
   kHTOF, kKVC, kT1,
