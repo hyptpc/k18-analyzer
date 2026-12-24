@@ -96,16 +96,16 @@ public:
   // DstTPCHelixHTOF
   void FillHelixHtofCandHist(const std::vector<Int_t>& seg,
                              const std::vector<Double_t>& len,
-                             const std::vector<Double_t>& abs_s,
-                             const std::vector<Double_t>& drho,
+                             const std::vector<Double_t>& plane_dist,
+                             const std::vector<Double_t>& radial_offset,
                              const std::vector<Double_t>& horizontal,
                              const std::vector<Double_t>& vertical);
   void FillHelixHtofStage(Int_t stage);
-  void FillHelixHtofMatchHist(Double_t abs_s, Double_t drho,
+  void FillHelixHtofMatchHist(Double_t plane_dist, Double_t radial_offset,
                               Double_t horizontal, Double_t vertical,
-                              Int_t dseg, Double_t L_sec);
-  void FillHelixHtofTofHist(Double_t ctof_htof, Double_t L_sec, Double_t L_beam,
-                            Double_t m2, Int_t vertex_source,
+                              Int_t seg_offset, Double_t L_sec);
+  void FillHelixHtofTofHist(Double_t htof_ctof, Double_t L_sec, Double_t L_beam,
+                            Double_t mass_square, Int_t vertex_source,
                             Double_t p_vtx, Int_t charge, Int_t pid,
                             Double_t t_sec,
                             Double_t dt_pi, Double_t dt_k, Double_t dt_p,

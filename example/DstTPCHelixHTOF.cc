@@ -2,7 +2,7 @@
 //
 // HTOF time of flight for TPC helix tracks.
 // Inputs (entry-aligned): DstTPCHelixTracking ("tpc") and UserHodoscope ("hodo").
-// Per track: vertex -> helix extrapolated to HTOF -> HTOF cluster match -> TOF and m2.
+// Per track: vertex -> helix extrapolated to HTOF -> HTOF cluster match -> TOF and mass_square.
 // Helix parameters are taken from the input tree (no re-tracking).
 
 #include <algorithm>
@@ -26,6 +26,7 @@
 #include "DstHelper.hh"
 #include "HistTools.hh"
 #include "HodoParamMan.hh"
+#include "HtofPid.hh"
 #include "Kinematics.hh"
 #include "Lh2ElossMan.hh"
 #include "MathTools.hh"
@@ -54,9 +55,16 @@ const auto& gGeom = DCGeomMan::GetInstance();
 const auto& gUser = UserParamMan::GetInstance();
 const auto& gCounter = debug::ObjectCounter::GetInstance();
 auto&       gLh2Eloss = Lh2ElossMan::GetInstance();
+auto&       gHtofPid = HtofPid::GetInstance();
 
 const Double_t qnan = TMath::QuietNaN();
 const std::vector<TString> kUserParamKeys = {};
+
+enum ELh2Status : Int_t {
+  kLh2NotEvaluated = 0, kLh2NotConfigured = 1, kLh2NotPairVertex = 2,
+  kLh2NoPath = 3, kLh2NoProtonMap = 4, kLh2InvalidPath = 5,
+  kLh2CalculationFailed = 6, kLh2Applied = 7
+};
 
 // Where the vertex of a track comes from.
 enum EVtxSrc : Int_t { kVtxNone = 0, kVtxPair = 1, kVtxBeamHelix = 2 };
@@ -69,22 +77,21 @@ enum EStage : Int_t {
   kStageBadTime     = 3, // time0 or cluster time not finite
   kStageNoBeam      = 4, // beam particle / momentum of the run unresolved, or t_beam not finite
   kStageBadTof      = 5, // t_sec <= 0 or p <= 0
-  kStageTof         = 6, // TOF and m2 filled
+  kStageTof         = 6, // TOF and mass_square filled
   kNStage
 };
 
 // Cluster match window relative to time0 [ns].
-const Double_t kHtofMatchTmin = -3.;
-const Double_t kHtofMatchTmax = 30.;
+const Double_t HTOF_MATCH_TMIN = -3.;
+const Double_t HTOF_MATCH_TMAX = 30.;
 
 // BH2 time0_seg correction: HDPRM rows with AorT = 1, UorD = 10 (time offset per segment).
-constexpr Int_t kTime0SegCorrUorD = 10;
-constexpr Int_t kBh2PlId = 0;
-Double_t gTime0SegCorr[NumOfSegBH2] = {};
-Bool_t   gTime0SegCorrEnabled = false;
+constexpr Int_t TIME0_SEG_CORR_UOR_D = 10;
+constexpr Int_t BH2_PL_ID = 0;
+Double_t time0_seg_corr[NumOfSegBH2] = {};
 
 // BH2 segment geometry (as in src/DCTrackSearch.cc): 0-origin, -X to +X, centre = seg 7.
-const Double_t kBh2SegPitch = 14.0 + 0.5; // width + gap [mm]
+const Double_t BH2_SEG_PITCH = 14.0 + 0.5; // width + gap [mm]
 }
 
 namespace dst
@@ -119,7 +126,7 @@ struct Event
   // --- BH2 time0 (from hodo) ---
   Double_t time0;
   Double_t time0_seg;
-  Double_t time0_seg_corr; // subtracted from ctof_htof
+  Double_t time0_seg_corr; // subtracted from htof_ctof
 
   // --- per-track: copied from helix ---
   Int_t ntTpc;
@@ -159,18 +166,27 @@ struct Event
 
   // --- per-track: TOF ---
   std::vector<Int_t> tof_valid;
-  std::vector<Double_t> ctof_htof; // HTOF - time0 - time0_seg_corr [ns]
+  std::vector<Double_t> htof_ctof; // HTOF - time0 - time0_seg_corr [ns]
   std::vector<Double_t> L_beam;    // BH2 -> vertex [mm]
   std::vector<Double_t> L_sec;     // vertex -> HTOF along the helix [mm]
   std::vector<Double_t> t_beam;    // BH2 -> vertex flight of the beam [ns]
-  std::vector<Double_t> t_sec;     // ctof_htof - t_beam [ns]
-  std::vector<Double_t> m2;
+  std::vector<Double_t> t_sec;     // htof_ctof - t_beam [ns]
+  std::vector<Double_t> mass_square;
   std::vector<Double_t> dt_pi;     // t_sec - expected time if pi (not a species assignment)
   std::vector<Double_t> dt_k;
   std::vector<Double_t> dt_p;
   std::vector<Double_t> nsigma_pi;
   std::vector<Double_t> nsigma_k;
   std::vector<Double_t> nsigma_p;
+  std::vector<Double_t> nsigma_pi_path;
+  std::vector<Double_t> nsigma_k_path;
+  std::vector<Double_t> nsigma_p_path;
+  std::vector<Double_t> logL_dedx_pi, logL_dedx_k, logL_dedx_p;
+  std::vector<Double_t> logL_tof_pi, logL_tof_k, logL_tof_p;
+  std::vector<Double_t> logL_combined_pi, logL_combined_k, logL_combined_p;
+  std::vector<Int_t> pid_tof_valid_mask;
+  std::vector<Int_t> pid_combined_valid_mask;
+  std::vector<Int_t> pid_assignment;
 
   // --- per-track: TOF with the LH2 segment (conf LH2ELOSS, pair vertex only) ---
   std::vector<Double_t> L_lh2;
@@ -178,6 +194,7 @@ struct Event
   std::vector<Double_t> dt_pi_lh2;
   std::vector<Double_t> dt_k_lh2;
   std::vector<Double_t> dt_p_lh2;
+  std::vector<Int_t> lh2_status; // ELh2Status
 #if HTOF_LH2_INCLUDE_BEAM
   std::vector<Double_t> L_lh2_beam;
   std::vector<Int_t> lh2_exit_beam;
@@ -185,6 +202,15 @@ struct Event
   std::vector<Double_t> dt_k_lh2_beam;
   std::vector<Double_t> dt_p_lh2_beam;
 #endif
+
+  void ResetPidBranches(Int_t i)
+  {
+    nsigma_pi_path[i] = nsigma_k_path[i] = nsigma_p_path[i] = qnan;
+    logL_dedx_pi[i] = logL_dedx_k[i] = logL_dedx_p[i] = qnan;
+    logL_tof_pi[i] = logL_tof_k[i] = logL_tof_p[i] = qnan;
+    logL_combined_pi[i] = logL_combined_k[i] = logL_combined_p[i] = qnan;
+    pid_tof_valid_mask[i] = pid_combined_valid_mask[i] = pid_assignment[i] = 0;
+  }
 
   void clear()
   {
@@ -203,9 +229,14 @@ struct Event
                    extrap_horizontal, extrap_vertical, extrap_cos_incidence,
                    match_cl_seg, match_raw_seg, match_hit_seg,
                    htof_adc_u, htof_adc_d, htof_adc_s, htof_de_u, htof_de_d, htof_de_s,
-                   tof_valid, ctof_htof, L_beam, L_sec, t_beam, t_sec, m2,
+                   tof_valid, htof_ctof, L_beam, L_sec, t_beam, t_sec, mass_square,
                    dt_pi, dt_k, dt_p, nsigma_pi, nsigma_k, nsigma_p,
-                   L_lh2, lh2_exit, dt_pi_lh2, dt_k_lh2, dt_p_lh2);
+                   nsigma_pi_path, nsigma_k_path, nsigma_p_path,
+                   logL_dedx_pi, logL_dedx_k, logL_dedx_p,
+                   logL_tof_pi, logL_tof_k, logL_tof_p,
+                   logL_combined_pi, logL_combined_k, logL_combined_p,
+                   pid_tof_valid_mask, pid_combined_valid_mask, pid_assignment,
+                   L_lh2, lh2_exit, dt_pi_lh2, dt_k_lh2, dt_p_lh2, lh2_status);
 #if HTOF_LH2_INCLUDE_BEAM
     dst::clear_all(L_lh2_beam, lh2_exit_beam, dt_pi_lh2_beam, dt_k_lh2_beam, dt_p_lh2_beam);
 #endif
@@ -221,9 +252,14 @@ struct Event
                     extrap_horizontal, extrap_vertical, extrap_cos_incidence,
                     match_cl_seg, match_raw_seg, match_hit_seg,
                     htof_adc_u, htof_adc_d, htof_adc_s, htof_de_u, htof_de_d, htof_de_s,
-                    tof_valid, ctof_htof, L_beam, L_sec, t_beam, t_sec, m2,
+                    tof_valid, htof_ctof, L_beam, L_sec, t_beam, t_sec, mass_square,
                     dt_pi, dt_k, dt_p, nsigma_pi, nsigma_k, nsigma_p,
-                    L_lh2, lh2_exit, dt_pi_lh2, dt_k_lh2, dt_p_lh2);
+                    nsigma_pi_path, nsigma_k_path, nsigma_p_path,
+                    logL_dedx_pi, logL_dedx_k, logL_dedx_p,
+                    logL_tof_pi, logL_tof_k, logL_tof_p,
+                    logL_combined_pi, logL_combined_k, logL_combined_p,
+                    pid_tof_valid_mask, pid_combined_valid_mask, pid_assignment,
+                    L_lh2, lh2_exit, dt_pi_lh2, dt_k_lh2, dt_p_lh2, lh2_status);
 #if HTOF_LH2_INCLUDE_BEAM
     dst::resize_all(n, L_lh2_beam, lh2_exit_beam, dt_pi_lh2_beam, dt_k_lh2_beam, dt_p_lh2_beam);
 #endif
@@ -240,11 +276,13 @@ struct Event
       htof_adc_u[i] = htof_adc_d[i] = htof_adc_s[i] = qnan;
       htof_de_u[i] = htof_de_d[i] = htof_de_s[i] = qnan;
       tof_valid[i] = 0;
-      ctof_htof[i] = L_beam[i] = L_sec[i] = t_beam[i] = t_sec[i] = m2[i] = qnan;
+      htof_ctof[i] = L_beam[i] = L_sec[i] = t_beam[i] = t_sec[i] = mass_square[i] = qnan;
       dt_pi[i] = dt_k[i] = dt_p[i] = qnan;
       nsigma_pi[i] = nsigma_k[i] = nsigma_p[i] = qnan;
+      ResetPidBranches(i);
       L_lh2[i] = dt_pi_lh2[i] = dt_k_lh2[i] = dt_p_lh2[i] = qnan;
       lh2_exit[i] = -1;
+      lh2_status[i] = kLh2NotEvaluated;
 #if HTOF_LH2_INCLUDE_BEAM
       L_lh2_beam[i] = dt_pi_lh2_beam[i] = dt_k_lh2_beam[i] = dt_p_lh2_beam[i] = qnan;
       lh2_exit_beam[i] = -1;
@@ -325,19 +363,21 @@ struct HtofCands
   std::vector<TVector3> mom;
   std::vector<Double_t> len;
   std::vector<Int_t> plane;
-  std::vector<Double_t> h;
-  std::vector<Double_t> v;
+  std::vector<Double_t> horizontal;
+  std::vector<Double_t> vertical;
 };
 
-// Chosen (candidate, cluster) pair; dseg = 0 same segment, 1 adjacent.
+// Chosen (candidate, cluster) pair; seg_offset = 0 same segment, 1 adjacent.
 struct HtofMatch
 {
-  Int_t cand = -1;
-  Int_t cl = -1;
-  Int_t dseg = 2;
-  Double_t dt = std::numeric_limits<Double_t>::max(); // |cluster time - time0|
-  Bool_t Found() const { return cand >= 0; }
+  Int_t i_cand = -1;
+  Int_t i_cluster = -1;
+  Int_t seg_offset = 2;
+  Double_t abs_ctof = std::numeric_limits<Double_t>::max(); // |cluster time - time0|
+  Bool_t Found() const { return i_cand >= 0; }
 };
+
+// --- Time0 / BH2 / match / helix helpers ---
 
 //_____________________________________________________________________________
 Bool_t
@@ -348,17 +388,16 @@ LoadTime0SegCorr()
   TString msg;
   for (Int_t seg = 0; seg < NumOfSegBH2; ++seg) {
     Double_t t = 0.;
-    gTime0SegCorr[seg] = 0.;
-    if (gHodo.GetTime(DetIdBH2, kBh2PlId, seg, kTime0SegCorrUorD, 0., t)) {
-      gTime0SegCorr[seg] = -t;
+    time0_seg_corr[seg] = 0.;
+    if (gHodo.GetTime(DetIdBH2, BH2_PL_ID, seg, TIME0_SEG_CORR_UOR_D, 0., t)) {
+      time0_seg_corr[seg] = -t;
       ++n_loaded;
     }
-    msg += Form(" %.4f", gTime0SegCorr[seg]);
+    msg += Form(" %.4f", time0_seg_corr[seg]);
   }
-  gTime0SegCorrEnabled = (n_loaded > 0);
-  if (gTime0SegCorrEnabled)
-    spdlog::info("Time0SegCorr enabled ({}/{} segs):{}", n_loaded, NumOfSegBH2, msg.Data());
-  return gTime0SegCorrEnabled;
+  if (n_loaded > 0)
+    spdlog::info("Time0SegCorr loaded ({}/{} segs):{}", n_loaded, NumOfSegBH2, msg.Data());
+  return n_loaded > 0;
 }
 
 //_____________________________________________________________________________
@@ -366,12 +405,12 @@ LoadTime0SegCorr()
 Double_t
 Time0SegCorrAt(Double_t time0_seg)
 {
-  if (!gTime0SegCorrEnabled || !TMath::Finite(time0_seg)) return 0.;
+  if (!TMath::Finite(time0_seg)) return 0.;
   if (time0_seg < 0. || time0_seg > NumOfSegBH2 - 1) return 0.;
   const Int_t i0 = static_cast<Int_t>(TMath::Floor(time0_seg));
-  if (i0 >= NumOfSegBH2 - 1) return gTime0SegCorr[NumOfSegBH2 - 1];
-  const Double_t f = time0_seg - i0;
-  return (1. - f) * gTime0SegCorr[i0] + f * gTime0SegCorr[i0 + 1];
+  if (i0 >= NumOfSegBH2 - 1) return time0_seg_corr[NumOfSegBH2 - 1];
+  const Double_t frac = time0_seg - i0;
+  return (1. - frac) * time0_seg_corr[i0] + frac * time0_seg_corr[i0 + 1];
 }
 
 //_____________________________________________________________________________
@@ -380,7 +419,7 @@ TVector3
 Bh2SegPositionTpc(Double_t time0_seg)
 {
   const Double_t seg_center = 0.5 * (NumOfSegBH2 - 1);
-  const Double_t x_local = TMath::IsNaN(time0_seg) ? 0. : kBh2SegPitch * (time0_seg - seg_center);
+  const Double_t x_local = TMath::IsNaN(time0_seg) ? 0. : BH2_SEG_PITCH * (time0_seg - seg_center);
   const ThreeVector global = gGeom.Local2GlobalPos("BH2", ThreeVector(x_local, 0., 0.));
   const ThreeVector tpc = gGeom.Global2LocalPos("HypTPC", global);
   return TVector3(tpc.x(), tpc.y(), tpc.z());
@@ -411,17 +450,18 @@ IsBeamOrAccidental(Int_t it)
 // HTOF segments sharing an edge. Plane 0: 0 | 1 (above the beam window), 2 (below) |
 // 3 (above), 4 (below) | 5. Seg 33 and seg 0 meet at the corner of planes 7 and 0.
 Bool_t
-HtofSegAdjacent(Int_t a, Int_t b)
+HtofSegAdjacent(Int_t seg_a, Int_t seg_b)
 {
-  if (a == b) return true;
-  if (a > b) std::swap(a, b);
-  if (a <= 5 && b <= 5) {
+  if (seg_a == seg_b) return true;
+  if (seg_a > seg_b) std::swap(seg_a, seg_b);
+  if (seg_a <= 5 && seg_b <= 5) {
     static const Int_t pairs[][2] = { {0, 1}, {0, 2}, {1, 3}, {2, 4}, {3, 5}, {4, 5} };
-    for (const auto& q : pairs) if (a == q[0] && b == q[1]) return true;
+    for (const auto& seg_pair : pairs)
+      if (seg_a == seg_pair[0] && seg_b == seg_pair[1]) return true;
     return false;
   }
-  if (a == 0 && b == NumOfSegHTOF - 1) return true;
-  return (b - a == 1);
+  if (seg_a == 0 && seg_b == NumOfSegHTOF - 1) return true;
+  return (seg_b - seg_a == 1);
 }
 
 //_____________________________________________________________________________
@@ -452,15 +492,15 @@ FindPairVertex(Int_t it, TVector3& vertex)
 {
   if (it >= static_cast<Int_t>((**src.closeDistTpc).size())) return false;
   const auto& dist = (**src.closeDistTpc)[it];
-  Double_t best = std::numeric_limits<Double_t>::max();
+  Double_t min_close_dist = std::numeric_limits<Double_t>::max();
   for (Int_t j = 0; j < event.ntTpc && j < static_cast<Int_t>(dist.size()); ++j) {
-    if (j == it || IsBeamOrAccidental(j) || !(dist[j] < best)) continue;
+    if (j == it || IsBeamOrAccidental(j) || !(dist[j] < min_close_dist)) continue;
     const TVector3 v((**src.vtxTpc)[it][j], (**src.vtyTpc)[it][j], (**src.vtzTpc)[it][j]);
     if (TMath::IsNaN(v.X()) || TMath::IsNaN(v.Y()) || TMath::IsNaN(v.Z())) continue;
-    best = dist[j];
+    min_close_dist = dist[j];
     vertex = v;
   }
-  return best < std::numeric_limits<Double_t>::max();
+  return min_close_dist < std::numeric_limits<Double_t>::max();
 }
 
 //_____________________________________________________________________________
@@ -482,58 +522,64 @@ FindVertex(Int_t it, const TPCLocalTrackHelix& helix, TVector3& vertex)
 }
 
 //_____________________________________________________________________________
-// Best (candidate, cluster) pair: candidates beyond len_min along the helix; clusters in the
-// time window on the same or an adjacent segment; same segment first, then closest to time0.
+// Best (candidate, cluster) pair: candidates beyond min_track_len along the helix; clusters in
+// the time window on the same or an adjacent segment; same segment first, then closest to time0.
 HtofMatch
-MatchHtof(const HtofCands& c, Double_t len_min)
+MatchHtof(const HtofCands& cands, Double_t min_track_len)
 {
-  const auto& cl_seg = **src.htof_cl_seg;
+  const auto& cl_seg  = **src.htof_cl_seg;
   const auto& cl_time = **src.htof_cl_time;
-  HtofMatch best;
-  for (std::size_t ic = 0; ic < c.seg.size(); ++ic) {
-    if (c.len[ic] <= len_min) continue;
-    for (std::size_t icl = 0; icl < cl_seg.size() && icl < cl_time.size(); ++icl) {
-      const Double_t ctof = cl_time[icl] - event.time0;
-      if (TMath::IsNaN(cl_seg[icl]) || !TMath::Finite(ctof)) continue;
-      if (ctof < kHtofMatchTmin || ctof > kHtofMatchTmax) continue;
-      const Int_t s = TMath::Nint(cl_seg[icl]);
-      if (!HtofSegAdjacent(c.seg[ic], s)) continue;
-      const Int_t d = (s == c.seg[ic]) ? 0 : 1;
-      if (d > best.dseg || (d == best.dseg && TMath::Abs(ctof) >= best.dt)) continue;
-      best = { static_cast<Int_t>(ic), static_cast<Int_t>(icl), d, TMath::Abs(ctof) };
+  HtofMatch best_match;
+  for (std::size_t i_cand = 0; i_cand < cands.seg.size(); ++i_cand) {
+    if (cands.len[i_cand] <= min_track_len) continue;
+    for (std::size_t i_cluster = 0; i_cluster < cl_seg.size() && i_cluster < cl_time.size();
+         ++i_cluster) {
+      const Double_t ctof = cl_time[i_cluster] - event.time0;
+      if (TMath::IsNaN(cl_seg[i_cluster]) || !TMath::Finite(ctof)) continue;
+      if (ctof < HTOF_MATCH_TMIN || ctof > HTOF_MATCH_TMAX) continue;
+      const Int_t cluster_seg = TMath::Nint(cl_seg[i_cluster]);
+      if (!HtofSegAdjacent(cands.seg[i_cand], cluster_seg)) continue;
+      const Int_t seg_offset = (cluster_seg == cands.seg[i_cand]) ? 0 : 1;
+      if (seg_offset > best_match.seg_offset
+          || (seg_offset == best_match.seg_offset
+              && TMath::Abs(ctof) >= best_match.abs_ctof)) continue;
+      best_match = { static_cast<Int_t>(i_cand), static_cast<Int_t>(i_cluster),
+                     seg_offset, TMath::Abs(ctof) };
     }
   }
-  return best;
+  return best_match;
 }
 
 //_____________________________________________________________________________
 void
-FillCandHist(TPCEventAnalyzer& event_ana, const TPCAnalyzer& tpc_ana, const HtofCands& c)
+FillCandHist(TPCEventAnalyzer& event_ana, const TPCAnalyzer& tpc_ana, const HtofCands& cands)
 {
-  const std::size_t n = c.seg.size();
-  std::vector<Double_t> abs_s(n, qnan), drho(n, qnan);
+  const std::size_t n = cands.seg.size();
+  std::vector<Double_t> plane_dist(n, qnan), radial_offset(n, qnan);
   for (std::size_t i = 0; i < n; ++i)
-    tpc_ana.HtofMatchResidual(c.plane[i], c.pos[i], abs_s[i], drho[i]);
-  event_ana.FillHelixHtofCandHist(c.seg, c.len, abs_s, drho, c.h, c.v);
+    tpc_ana.HtofMatchResidual(cands.plane[i], cands.pos[i], plane_dist[i], radial_offset[i]);
+  event_ana.FillHelixHtofCandHist(cands.seg, cands.len, plane_dist, radial_offset,
+                                  cands.horizontal, cands.vertical);
 }
 
 //_____________________________________________________________________________
 void
-FillMatch(Int_t it, const TPCAnalyzer& tpc_ana, const HtofCands& c, const HtofMatch& m)
+FillMatch(Int_t it, const TPCAnalyzer& tpc_ana, const HtofCands& cands, const HtofMatch& match)
 {
-  const Int_t i = m.cand;
-  event.seg_match[it] = 1;
-  event.extrap_seg[it] = c.seg[i];
-  event.extrap_plane[it] = c.plane[i];
-  event.extrap_x[it] = c.pos[i].X();
-  event.extrap_y[it] = c.pos[i].Y();
-  event.extrap_z[it] = c.pos[i].Z();
-  event.extrap_horizontal[it] = c.h[i];
-  event.extrap_vertical[it] = c.v[i];
-  if (c.mom[i].Mag() > 0.)
+  const Int_t i_cand = match.i_cand;
+  event.seg_match[it]    = 1;
+  event.extrap_seg[it]   = cands.seg[i_cand];
+  event.extrap_plane[it] = cands.plane[i_cand];
+  // extrap_x/y/z: global; horizontal/vertical: plane-frame H/V
+  event.extrap_x[it]     = cands.pos[i_cand].X();
+  event.extrap_y[it]     = cands.pos[i_cand].Y();
+  event.extrap_z[it]     = cands.pos[i_cand].Z();
+  event.extrap_horizontal[it] = cands.horizontal[i_cand];
+  event.extrap_vertical[it]   = cands.vertical[i_cand];
+  if (cands.mom[i_cand].Mag() > 0.)
     event.extrap_cos_incidence[it]
-      = TMath::Abs(c.mom[i].Unit().Dot(tpc_ana.HtofPlaneNormal(c.plane[i])));
-  event.match_cl_seg[it] = (**src.htof_cl_seg)[m.cl];
+      = TMath::Abs(cands.mom[i_cand].Unit().Dot(tpc_ana.HtofPlaneNormal(cands.plane[i_cand])));
+  event.match_cl_seg[it] = (**src.htof_cl_seg)[match.i_cluster];
 }
 
 //_____________________________________________________________________________
@@ -543,30 +589,75 @@ void
 FillAdcDe(Int_t it)
 {
   const Double_t cl_seg = event.match_cl_seg[it];
-  const Int_t ir = TPCAnalyzer::MatchHtofBySeg(cl_seg, **src.htof_raw_seg);
-  if (ir >= 0 && ir < static_cast<Int_t>((**src.htof_adc_s).size())) {
-    event.match_raw_seg[it] = (**src.htof_raw_seg)[ir];
-    event.htof_adc_u[it] = (**src.htof_adc_u)[ir];
-    event.htof_adc_d[it] = (**src.htof_adc_d)[ir];
-    event.htof_adc_s[it] = (**src.htof_adc_s)[ir];
+  const Int_t raw_index = TPCAnalyzer::MatchHtofBySeg(cl_seg, **src.htof_raw_seg);
+  if (raw_index >= 0 && raw_index < static_cast<Int_t>((**src.htof_adc_s).size())) {
+    event.match_raw_seg[it] = (**src.htof_raw_seg)[raw_index];
+    event.htof_adc_u[it]    = (**src.htof_adc_u)[raw_index];
+    event.htof_adc_d[it]    = (**src.htof_adc_d)[raw_index];
+    event.htof_adc_s[it]    = (**src.htof_adc_s)[raw_index];
   }
-  const Int_t ih = TPCAnalyzer::MatchHtofBySeg(cl_seg, **src.htof_hit_seg);
-  if (ih >= 0 && ih < static_cast<Int_t>((**src.htof_de_s).size())) {
-    event.match_hit_seg[it] = (**src.htof_hit_seg)[ih];
-    event.htof_de_u[it] = (**src.htof_de_u)[ih];
-    event.htof_de_d[it] = (**src.htof_de_d)[ih];
-    event.htof_de_s[it] = (**src.htof_de_s)[ih];
+  const Int_t hit_index = TPCAnalyzer::MatchHtofBySeg(cl_seg, **src.htof_hit_seg);
+  if (hit_index >= 0 && hit_index < static_cast<Int_t>((**src.htof_de_s).size())) {
+    event.match_hit_seg[it] = (**src.htof_hit_seg)[hit_index];
+    event.htof_de_u[it]     = (**src.htof_de_u)[hit_index];
+    event.htof_de_d[it]     = (**src.htof_de_d)[hit_index];
+    event.htof_de_s[it]     = (**src.htof_de_s)[hit_index];
   }
 }
 
 //_____________________________________________________________________________
 void
 FillMatchHist(TPCEventAnalyzer& event_ana, const TPCAnalyzer& tpc_ana,
-              const HtofCands& c, const HtofMatch& m, Double_t L_sec)
+              const HtofCands& cands, const HtofMatch& match, Double_t L_sec)
 {
-  Double_t abs_s = qnan, drho = qnan;
-  tpc_ana.HtofMatchResidual(c.plane[m.cand], c.pos[m.cand], abs_s, drho);
-  event_ana.FillHelixHtofMatchHist(abs_s, drho, c.h[m.cand], c.v[m.cand], m.dseg, L_sec);
+  Double_t plane_dist = qnan, radial_offset = qnan;
+  tpc_ana.HtofMatchResidual(cands.plane[match.i_cand], cands.pos[match.i_cand],
+                            plane_dist, radial_offset);
+  event_ana.FillHelixHtofMatchHist(plane_dist, radial_offset,
+                                   cands.horizontal[match.i_cand],
+                                   cands.vertical[match.i_cand],
+                                   match.seg_offset, L_sec);
+}
+
+// --- TOF / LH2 / per-track processing ---
+
+//_____________________________________________________________________________
+void
+FillPidBranches(Int_t it)
+{
+  // Input from track / TOF
+  HtofPid::Input track;
+  track.p         = event.p_vtx[it];
+  track.charge    = event.charge[it];
+  track.dedx      = event.dEdx[it];
+  track.L_sec     = event.L_sec[it];
+  track.plane     = event.extrap_plane[it];
+  track.nsigma_pi = event.nsigma_pi[it];
+  track.nsigma_k  = event.nsigma_k[it];
+  track.nsigma_p  = event.nsigma_p[it];
+
+  const HtofPid::Result pid_result = gHtofPid.Evaluate(track);
+
+  // Path-normalized nsigma is a comparison branch; likelihood uses the raw TOF nsigma.
+  event.nsigma_pi_path[it]      = pid_result.nsigma_path[HtofPid::kPion];
+  event.nsigma_k_path[it]       = pid_result.nsigma_path[HtofPid::kKaon];
+  event.nsigma_p_path[it]       = pid_result.nsigma_path[HtofPid::kProton];
+
+  // Log-likelihoods (dE/dx, TOF, combined)
+  event.logL_dedx_pi[it]      = pid_result.logL_dedx[HtofPid::kPion];
+  event.logL_dedx_k[it]       = pid_result.logL_dedx[HtofPid::kKaon];
+  event.logL_dedx_p[it]       = pid_result.logL_dedx[HtofPid::kProton];
+  event.logL_tof_pi[it]       = pid_result.logL_tof[HtofPid::kPion];
+  event.logL_tof_k[it]        = pid_result.logL_tof[HtofPid::kKaon];
+  event.logL_tof_p[it]        = pid_result.logL_tof[HtofPid::kProton];
+  event.logL_combined_pi[it]  = pid_result.logL_combined[HtofPid::kPion];
+  event.logL_combined_k[it]   = pid_result.logL_combined[HtofPid::kKaon];
+  event.logL_combined_p[it]   = pid_result.logL_combined[HtofPid::kProton];
+
+  // Validity masks and assignment
+  event.pid_tof_valid_mask[it]      = pid_result.tof_valid_mask;
+  event.pid_combined_valid_mask[it] = pid_result.combined_valid_mask;
+  event.pid_assignment[it]          = pid_result.assignment;
 }
 
 //_____________________________________________________________________________
@@ -603,28 +694,41 @@ DtWithLh2(Double_t t_sec, Double_t p, Double_t L_sec, Double_t dt_plain,
 void
 FillLh2Tof(Int_t it, const TVector3& vertex, const TVector3& mom_at_vtx)
 {
-  if (!gLh2Eloss.IsReady()) return;
+  if (!gLh2Eloss.IsReady()) {
+    event.lh2_status[it] = kLh2NotConfigured;
+    return;
+  }
   const Bool_t is_pair = (event.vertex_source[it] == kVtxPair);
 #if HTOF_LH2_INCLUDE_BEAM
   const Bool_t is_beam = (event.vertex_source[it] == kVtxBeamHelix);
 #else
   const Bool_t is_beam = false;
 #endif
-  if (!is_pair && !is_beam) return;
+  if (!is_pair && !is_beam) {
+    event.lh2_status[it] = kLh2NotPairVertex;
+    return;
+  }
 
   const auto trk = gLh2Eloss.Classify(vertex, mom_at_vtx);
+  if (trk.region == Lh2ElossMan::kOutside || trk.L == 0.) event.lh2_status[it] = kLh2NoPath;
+  else if (!gLh2Eloss.HasParticle(Lh2ElossMan::kProton)) event.lh2_status[it] = kLh2NoProtonMap;
+  else if (!TMath::Finite(trk.L) || trk.L < 0. || !(trk.L < event.L_sec[it]))
+    event.lh2_status[it] = kLh2InvalidPath;
   const Double_t p = event.p_vtx[it];
   const Double_t L = event.L_sec[it];
   const Double_t t = event.t_sec[it];
   const Double_t dt_pi = DtWithLh2(t, p, L, event.dt_pi[it], pdg::PionMass(), Lh2ElossMan::kPion, trk);
-  const Double_t dt_k = DtWithLh2(t, p, L, event.dt_k[it], pdg::KaonMass(), Lh2ElossMan::kKaon, trk);
-  const Double_t dt_p = DtWithLh2(t, p, L, event.dt_p[it], pdg::ProtonMass(), Lh2ElossMan::kProton, trk);
+  const Double_t dt_k  = DtWithLh2(t, p, L, event.dt_k[it], pdg::KaonMass(), Lh2ElossMan::kKaon, trk);
+  const Double_t dt_p  = DtWithLh2(t, p, L, event.dt_p[it], pdg::ProtonMass(), Lh2ElossMan::kProton, trk);
   if (is_pair) {
     event.L_lh2[it] = trk.L;
     event.lh2_exit[it] = trk.exit;
     event.dt_pi_lh2[it] = dt_pi;
     event.dt_k_lh2[it] = dt_k;
     event.dt_p_lh2[it] = dt_p;
+    if (event.lh2_status[it] != kLh2NoPath && event.lh2_status[it] != kLh2NoProtonMap
+        && event.lh2_status[it] != kLh2InvalidPath)
+      event.lh2_status[it] = TMath::Finite(dt_p) ? kLh2Applied : kLh2CalculationFailed;
   }
 #if HTOF_LH2_INCLUDE_BEAM
   else {
@@ -645,23 +749,24 @@ FillTof(Int_t it, const TVector3& vertex, const TVector3& mom_at_vtx,
         const BeamInfo& beam, Double_t cl_time)
 {
   if (!TMath::Finite(event.time0) || !TMath::Finite(cl_time)) return kStageBadTime;
-  event.ctof_htof[it] = cl_time - event.time0 - event.time0_seg_corr;
+  event.htof_ctof[it] = cl_time - event.time0 - event.time0_seg_corr;
   event.L_beam[it] = (vertex - Bh2SegPositionTpc(event.time0_seg)).Mag();
   if (beam.Valid())
     event.t_beam[it] = Kinematics::CalcTimeOfFlight(beam.mom, event.L_beam[it], beam.mass);
   if (!TMath::Finite(event.t_beam[it])) return kStageNoBeam;
-  event.t_sec[it] = event.ctof_htof[it] - event.t_beam[it];
+  event.t_sec[it] = event.htof_ctof[it] - event.t_beam[it];
 
   const Double_t p = event.p_vtx[it], L = event.L_sec[it], t = event.t_sec[it];
   if (!(t > 0.) || !(p > 0.)) return kStageBadTof;
   const Double_t poq = p * event.charge[it];
-  event.m2[it] = Kinematics::MassSquare(p, L, t);
-  event.dt_pi[it] = t - Kinematics::CalcTimeOfFlight(p, L, pdg::PionMass());
-  event.dt_k[it]  = t - Kinematics::CalcTimeOfFlight(p, L, pdg::KaonMass());
-  event.dt_p[it]  = t - Kinematics::CalcTimeOfFlight(p, L, pdg::ProtonMass());
+  event.mass_square[it] = Kinematics::MassSquare(p, L, t);
+  event.dt_pi[it]     = t - Kinematics::CalcTimeOfFlight(p, L, pdg::PionMass());
+  event.dt_k[it]      = t - Kinematics::CalcTimeOfFlight(p, L, pdg::KaonMass());
+  event.dt_p[it]      = t - Kinematics::CalcTimeOfFlight(p, L, pdg::ProtonMass());
   event.nsigma_pi[it] = Kinematics::HypTPCHTOFNsigmaPion(poq, L, t);
   event.nsigma_k[it]  = Kinematics::HypTPCHTOFNsigmaKaon(poq, L, t);
   event.nsigma_p[it]  = Kinematics::HypTPCHTOFNsigmaProton(poq, L, t);
+  FillPidBranches(it);
   FillLh2Tof(it, vertex, mom_at_vtx);
   event.tof_valid[it] = 1;
   return kStageTof;
@@ -671,8 +776,8 @@ FillTof(Int_t it, const TVector3& vertex, const TVector3& mom_at_vtx,
 void
 FillTofHist(TPCEventAnalyzer& event_ana, Int_t it)
 {
-  event_ana.FillHelixHtofTofHist(event.ctof_htof[it], event.L_sec[it], event.L_beam[it],
-                                 event.m2[it], event.vertex_source[it],
+  event_ana.FillHelixHtofTofHist(event.htof_ctof[it], event.L_sec[it], event.L_beam[it],
+                                 event.mass_square[it], event.vertex_source[it],
                                  event.p_vtx[it], event.charge[it], event.pid[it],
                                  event.t_sec[it],
                                  event.dt_pi[it], event.dt_k[it], event.dt_p[it],
@@ -691,21 +796,22 @@ ProcessHtof(Int_t it, const TPCLocalTrackHelix& helix,
             const TVector3& vertex, Double_t len_vtx, const TVector3& mom_at_vtx,
             const BeamInfo& beam)
 {
-  HtofCands c;
-  if (!tpc_ana.ExtrapolateToHTOF(&helix, c.seg, c.pos, c.mom, c.len, c.plane, c.h, c.v))
-    c = HtofCands{};
-  FillCandHist(event_ana, tpc_ana, c);
-  const Bool_t have_vtx = (event.vertex_source[it] != kVtxNone);
+  HtofCands cands;
+  if (!tpc_ana.ExtrapolateToHTOF(&helix, cands.seg, cands.pos, cands.mom, cands.len,
+                                cands.plane, cands.horizontal, cands.vertical))
+    cands = HtofCands{};
+  FillCandHist(event_ana, tpc_ana, cands);
+  const Bool_t has_vertex = (event.vertex_source[it] != kVtxNone);
   // With a vertex: only candidates beyond it; without: only ahead of the track start.
-  const HtofMatch m = MatchHtof(c, have_vtx ? len_vtx : 0.);
-  if (!m.Found())
-    return c.seg.empty() ? kStageNoCandidate : kStageNoCluster;
-  FillMatch(it, tpc_ana, c, m);
+  const HtofMatch match = MatchHtof(cands, has_vertex ? len_vtx : 0.);
+  if (!match.Found())
+    return cands.seg.empty() ? kStageNoCandidate : kStageNoCluster;
+  FillMatch(it, tpc_ana, cands, match);
   FillAdcDe(it);
-  if (have_vtx) event.L_sec[it] = c.len[m.cand] - len_vtx;
-  FillMatchHist(event_ana, tpc_ana, c, m, event.L_sec[it]);
-  if (!have_vtx) return kStageNoVertex;
-  return FillTof(it, vertex, mom_at_vtx, beam, (**src.htof_cl_time)[m.cl]);
+  if (has_vertex) event.L_sec[it] = cands.len[match.i_cand] - len_vtx;
+  FillMatchHist(event_ana, tpc_ana, cands, match, event.L_sec[it]);
+  if (!has_vertex) return kStageNoVertex;
+  return FillTof(it, vertex, mom_at_vtx, beam, (**src.htof_cl_time)[match.i_cluster]);
 }
 
 //_____________________________________________________________________________
@@ -771,12 +877,12 @@ main(Int_t argc, Char_t** argv)
   for (; ievent < nevent && !CatchSignal::Stop(); ++ievent) {
     gCounter.check();
     InitializeEvent();
-    const Bool_t ok = DstRead(ievent);
+    const Bool_t read_succeeded = DstRead(ievent);
     if (dst::LastGetEntryFailed() || dst::LastSyncFailed()) {
       exit_code = EXIT_FAILURE;
       break;
     }
-    if (ok) tree->Fill();
+    if (read_succeeded) tree->Fill();
   }
 
   std::cout << "#D Event Number: " << std::setw(6)
@@ -996,24 +1102,40 @@ ConfMan::InitializeHistograms()
   tree->Branch("htof_de_s", &event.htof_de_s);
 
   tree->Branch("tof_valid", &event.tof_valid);
-  tree->Branch("ctof_htof", &event.ctof_htof);
+  tree->Branch("htof_ctof", &event.htof_ctof);
   tree->Branch("L_beam", &event.L_beam);
   tree->Branch("L_sec", &event.L_sec);
   tree->Branch("t_beam", &event.t_beam);
   tree->Branch("t_sec", &event.t_sec);
-  tree->Branch("m2", &event.m2);
+  tree->Branch("mass_square", &event.mass_square);
   tree->Branch("dt_pi", &event.dt_pi);
   tree->Branch("dt_k", &event.dt_k);
   tree->Branch("dt_p", &event.dt_p);
   tree->Branch("nsigma_pi", &event.nsigma_pi);
   tree->Branch("nsigma_k", &event.nsigma_k);
   tree->Branch("nsigma_p", &event.nsigma_p);
+  tree->Branch("nsigma_pi_path", &event.nsigma_pi_path);
+  tree->Branch("nsigma_k_path", &event.nsigma_k_path);
+  tree->Branch("nsigma_p_path", &event.nsigma_p_path);
+  tree->Branch("logL_dedx_pi", &event.logL_dedx_pi);
+  tree->Branch("logL_dedx_k", &event.logL_dedx_k);
+  tree->Branch("logL_dedx_p", &event.logL_dedx_p);
+  tree->Branch("logL_tof_pi", &event.logL_tof_pi);
+  tree->Branch("logL_tof_k", &event.logL_tof_k);
+  tree->Branch("logL_tof_p", &event.logL_tof_p);
+  tree->Branch("logL_combined_pi", &event.logL_combined_pi);
+  tree->Branch("logL_combined_k", &event.logL_combined_k);
+  tree->Branch("logL_combined_p", &event.logL_combined_p);
+  tree->Branch("pid_tof_valid_mask", &event.pid_tof_valid_mask);
+  tree->Branch("pid_combined_valid_mask", &event.pid_combined_valid_mask);
+  tree->Branch("pid_assignment", &event.pid_assignment);
 
   tree->Branch("L_lh2", &event.L_lh2);
   tree->Branch("lh2_exit", &event.lh2_exit);
   tree->Branch("dt_pi_lh2", &event.dt_pi_lh2);
   tree->Branch("dt_k_lh2", &event.dt_k_lh2);
   tree->Branch("dt_p_lh2", &event.dt_p_lh2);
+  tree->Branch("lh2_status", &event.lh2_status);
 #if HTOF_LH2_INCLUDE_BEAM
   tree->Branch("L_lh2_beam", &event.L_lh2_beam);
   tree->Branch("lh2_exit_beam", &event.lh2_exit_beam);
@@ -1032,6 +1154,8 @@ ConfMan::InitializeParameterFiles()
   if (!(InitializeParameter<DCGeomMan>("DCGEO") &&
         InitializeParameter<UserParamMan>("USER")))
     return false;
+  // Uncorrected dE/dx × TOF likelihood; no HTOF_PID_* UserParam corrections.
+  gHtofPid.Load();
   if (HasKey("HDPRM")) {
     if (!InitializeParameter<HodoParamMan>("HDPRM"))
       return false;

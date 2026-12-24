@@ -1293,8 +1293,8 @@ BuildTPCHelixHTOF()
   const Double_t bins_ncand[3]   = {10., -0.5, 9.5};
   const Double_t bins_seg[3]     = {34., -0.5, 33.5};
   const Double_t bins_len[3]     = {200., -500., 1500.};
-  const Double_t bins_abs_s[3]   = {200., 0., 2.};
-  const Double_t bins_drho[3]    = {200., 0., 20.};
+  const Double_t bins_plane_dist[3]     = {200., 0., 2.};
+  const Double_t bins_radial_offset[3]  = {200., 0., 20.};
   const Double_t bins_face_h[3]  = {200., -160., 160.};
   const Double_t bins_face_v[3]  = {200., -420., 420.};
   const Double_t bins_stage[3]   = {7., -0.5, 6.5};
@@ -1315,32 +1315,33 @@ BuildTPCHelixHTOF()
   // All HTOF candidates of the helix (before the cluster match).
   HB1("HTOF_Cand_N;N_{HTOF cand};Counts", bins_ncand);
   HB1("HTOF_Cand_Seg;HTOF seg;Counts", bins_seg);
-  HB1("HTOF_Cand_Len;helix path length [mm];Counts", bins_len);
-  HB1("HTOF_Cand_AbsS;|plane residual s| [mm];Counts", bins_abs_s);
-  HB1("HTOF_Cand_dRho;|#rho_{XZ}-L| [mm];Counts", bins_drho);
-  HB1("HTOF_Cand_H;horizontal on face [mm];Counts", bins_face_h);
-  HB1("HTOF_Cand_V;vertical on face [mm];Counts", bins_face_v);
+  HB1("HTOF_Cand_PathLength;helix path length [mm];Counts", bins_len);
+  HB1("HTOF_Cand_PlaneDist;|plane residual s| [mm];Counts", bins_plane_dist);
+  HB1("HTOF_Cand_RadialOffset;|#rho_{XZ}-L| [mm];Counts", bins_radial_offset);
+  HB1("HTOF_Cand_Horizontal;horizontal on face [mm];Counts", bins_face_h);
+  HB1("HTOF_Cand_Vertical;vertical on face [mm];Counts", bins_face_v);
 
   // Matched candidate.
-  HB1("HTOF_Match_AbsS;|plane residual s| [mm];Counts", bins_abs_s);
-  HB1("HTOF_Match_dRho;|#rho_{XZ}-L| [mm];Counts", bins_drho);
-  HB1("HTOF_Match_H;horizontal on face [mm];Counts", bins_face_h);
-  HB1("HTOF_Match_V;vertical on face [mm];Counts", bins_face_v);
-  HB1("HTOF_Match_dSeg;|cand seg - cluster seg|;Counts", bins_dseg);
-  HB1("HTOF_Match_Lsec;L_{sec} [mm];Counts", bins_lsec);
+  HB1("HTOF_Match_PlaneDist;|plane residual s| [mm];Counts", bins_plane_dist);
+  HB1("HTOF_Match_RadialOffset;|#rho_{XZ}-L| [mm];Counts", bins_radial_offset);
+  HB1("HTOF_Match_Horizontal;horizontal on face [mm];Counts", bins_face_h);
+  HB1("HTOF_Match_Vertical;vertical on face [mm];Counts", bins_face_v);
+  HB1("HTOF_Match_SegOffset;|cand seg - cluster seg|;Counts", bins_dseg);
+  HB1("HTOF_Match_LSec;L_{sec} [mm];Counts", bins_lsec);
 
   // Tracks with TOF (tof_valid).
-  HB1("HTOF_Ctof;HTOF - time0 [ns];Counts", bins_ctof);
-  HB1("HTOF_Lsec;L_{sec} [mm];Counts", bins_lsec);
-  HB1("HTOF_Lbeam;L_{beam} [mm];Counts", bins_lsec);
-  HB1("HTOF_M2;m^{2} [(GeV/c^{2})^{2}];Counts", bins_m2);
-  HB1("HTOF_M2_VtxSrc1;m^{2} (pair vertex) [(GeV/c^{2})^{2}];Counts", bins_m2);
-  HB1("HTOF_M2_VtxSrc2;m^{2} (beam helix vertex) [(GeV/c^{2})^{2}];Counts", bins_m2);
-  HB1("HTOF_dT_Pi;t_{sec}-t_{calc}(#pi) [ns];Counts", bins_dt);
-  HB1("HTOF_dT_K;t_{sec}-t_{calc}(K) [ns];Counts", bins_dt);
-  HB1("HTOF_dT_P;t_{sec}-t_{calc}(p) [ns];Counts", bins_dt);
-  HB2("HTOF_dT_Pi_vs_Seg;HTOF seg;t_{sec}-t_{calc}(#pi) [ns]", bins_seg, bins_dt);
-  HB2("HTOF_dT_Pi_vs_Lsec;L_{sec} [mm];t_{sec}-t_{calc}(#pi) [ns]", bins_lsec, bins_dt);
+  HB1("HTOF_CTof;HTOF - time0 - time0_seg_corr [ns];Counts", bins_ctof);
+  HB1("HTOF_LSec;L_{sec} [mm];Counts", bins_lsec);
+  HB1("HTOF_LBeam;L_{beam} [mm];Counts", bins_lsec);
+  HB1("HTOF_MassSquare;m^{2} [(GeV/c^{2})^{2}];Counts", bins_m2);
+  HB1("HTOF_MassSquare_PairVertex;m^{2} (pair vertex) [(GeV/c^{2})^{2}];Counts", bins_m2);
+  HB1("HTOF_MassSquare_BeamHelixVertex;m^{2} (beam helix vertex) [(GeV/c^{2})^{2}];Counts",
+      bins_m2);
+  HB1("HTOF_DeltaT_Pi;t_{sec}-t_{calc}(#pi) [ns];Counts", bins_dt);
+  HB1("HTOF_DeltaT_K;t_{sec}-t_{calc}(K) [ns];Counts", bins_dt);
+  HB1("HTOF_DeltaT_P;t_{sec}-t_{calc}(p) [ns];Counts", bins_dt);
+  HB2("HTOF_DeltaT_Pi_vs_Seg;HTOF seg;t_{sec}-t_{calc}(#pi) [ns]", bins_seg, bins_dt);
+  HB2("HTOF_DeltaT_Pi_vs_LSec;L_{sec} [mm];t_{sec}-t_{calc}(#pi) [ns]", bins_lsec, bins_dt);
   // 1/beta = c t_sec / L_sec; the PiPid/KPid/PPid versions use the TPC dE/dx pid bits.
   HB2("HTOF_InvBeta_vs_PoQ;q#timesp [GeV/c];1/#beta", bins_poq, bins_invbeta);
   HB2("HTOF_InvBeta_vs_PoQ_PiPid;q#timesp [GeV/c];1/#beta (#pi pid)", bins_poq, bins_invbeta);
@@ -1348,12 +1349,14 @@ BuildTPCHelixHTOF()
   HB2("HTOF_InvBeta_vs_PoQ_PPid;q#timesp [GeV/c];1/#beta (p pid)", bins_poq, bins_invbeta);
 
   // Pair-vertex LH2 expected-TOF (optional LH2ELOSS).
-  HB1("HTOF_Llh2;L_{LH2} [mm];Counts", bins_llh2);
-  HB1("HTOF_dT_Pi_lh2;t_{sec}-t_{calc,lh2}(#pi) [ns];Counts", bins_dt);
-  HB1("HTOF_dT_P_lh2;t_{sec}-t_{calc,lh2}(p) [ns];Counts", bins_dt);
-  HB1("HTOF_dTdiff_P;dt_p_lh2-dt_p [ns];Counts", bins_dtdiff);
-  HB2("HTOF_dTdiff_P_vs_P;p_{vtx} [GeV/c];dt_p_lh2-dt_p [ns]", bins_p, bins_dtdiff);
+  HB1("HTOF_Lh2Path;L_{LH2} [mm];Counts", bins_llh2);
+  HB1("HTOF_DeltaT_Pi_Lh2;t_{sec}-t_{calc,lh2}(#pi) [ns];Counts", bins_dt);
+  HB1("HTOF_DeltaT_P_Lh2;t_{sec}-t_{calc,lh2}(p) [ns];Counts", bins_dt);
+  HB1("HTOF_DeltaTDiff_P;dt_p_lh2-dt_p [ns];Counts", bins_dtdiff);
+  HB2("HTOF_DeltaTDiff_P_vs_P;p_{vtx} [GeV/c];dt_p_lh2-dt_p [ns]", bins_p, bins_dtdiff);
 }
+
+
 
 
 }

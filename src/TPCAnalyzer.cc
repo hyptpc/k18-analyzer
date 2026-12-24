@@ -482,7 +482,7 @@ TPCAnalyzer::ExtrapolateToTarget(const TPCLocalTrackHelix* track,
 // Intersect helix with HTOF planes; assign segment IDs and accept in-fiducial hits.
 Bool_t
 TPCAnalyzer::ExtrapolateToHTOF(const TPCLocalTrackHelix* track,
-                               std::vector<Int_t>& segid,
+                               std::vector<Int_t>& seg,
                                std::vector<TVector3>& pos,
                                std::vector<TVector3>& mom,
                                std::vector<Double_t>& tracklen,
@@ -490,7 +490,7 @@ TPCAnalyzer::ExtrapolateToHTOF(const TPCLocalTrackHelix* track,
                                std::vector<Double_t>& horizontal,
                                std::vector<Double_t>& vertical) const
 {
-  segid.clear();
+  seg.clear();
   pos.clear();
   mom.clear();
   tracklen.clear();
@@ -551,17 +551,16 @@ TPCAnalyzer::ExtrapolateToHTOF(const TPCLocalTrackHelix* track,
     }
 
     // In-plane hit on this HTOF face: horizontal (signed tangential), vertical (Y - offset).
-    const Double_t h = (cross.y() >= 0. ? 1. : -1.) * xzdist;
-    segid.push_back(segmentID);
+    horizontal.push_back((cross.y() >= 0. ? 1. : -1.) * xzdist);
+    seg.push_back(segmentID);
     pos.push_back(pos0);
     mom.push_back(mom0);
     tracklen.push_back(tracklen0);
     plane_id.push_back(i);
-    horizontal.push_back(h);
     vertical.push_back(pos0.y() - y_offset);
   }
 
-  return !segid.empty();
+  return !seg.empty();
 }
 
 //_____________________________________________________________________________
@@ -612,13 +611,13 @@ TPCAnalyzer::MatchHtofCluster(Double_t extrap_seg,
 //_____________________________________________________________________________
 Int_t
 TPCAnalyzer::MatchHtofBySeg(Double_t cl_seg,
-                            const std::vector<Double_t>& segs)
+                            const std::vector<Double_t>& seg_list)
 {
   Int_t best = -1;
   Double_t best_d = 1.e9;
-  for (std::size_t i = 0; i < segs.size(); ++i) {
-    if (TMath::IsNaN(segs[i])) continue;
-    const Double_t d = TMath::Abs(cl_seg - segs[i]);
+  for (std::size_t i = 0; i < seg_list.size(); ++i) {
+    if (TMath::IsNaN(seg_list[i])) continue;
+    const Double_t d = TMath::Abs(cl_seg - seg_list[i]);
     if (d < best_d) {
       best_d = d;
       best = static_cast<Int_t>(i);
@@ -648,13 +647,16 @@ TPCAnalyzer::HtofPlaneNormal(Int_t plane_id) const
 //_____________________________________________________________________________
 Bool_t
 TPCAnalyzer::HtofMatchResidual(Int_t plane_id, const TVector3& pos,
-                               Double_t& abs_s, Double_t& drho) const
+                               Double_t& plane_dist, Double_t& radial_offset) const
 {
   if (plane_id < 0 || plane_id >= NumOfPlanesHTOF) return false;
-  const TVector3& org = m_htof_origin[plane_id];
-  const TVector3& nrm = m_htof_normal[plane_id];
-  abs_s = TMath::Abs((pos - org).Dot(nrm));
-  const Double_t L = org.Mag(); // origin = L * unit normal
-  drho = TMath::Abs(TMath::Hypot(pos.X(), pos.Z()) - L);
+  const TVector3& plane_orig = m_htof_origin[plane_id];
+  const TVector3& plane_norm = m_htof_normal[plane_id];
+  // plane_dist: distance to the plane (≈0 after ExtrapolateToPlane).
+  // radial_offset: |ρ_XZ - L|; grows away from the face center
+  // (on-face coords are horizontal/vertical).
+  plane_dist = TMath::Abs((pos - plane_orig).Dot(plane_norm));
+  const Double_t L = plane_orig.Mag(); // origin = L * unit normal
+  radial_offset = TMath::Abs(TMath::Hypot(pos.X(), pos.Z()) - L);
   return true;
 }

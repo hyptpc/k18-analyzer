@@ -106,7 +106,7 @@ public:
                              Double_t& len, Double_t& dist) const;
   // Extrapolate helix to HTOF (mm). Candidates returned via out-vectors.
   Bool_t ExtrapolateToHTOF(const TPCLocalTrackHelix* track,
-                           std::vector<Int_t>& segid,
+                           std::vector<Int_t>& seg,
                            std::vector<TVector3>& pos,
                            std::vector<TVector3>& mom,
                            std::vector<Double_t>& tracklen,
@@ -125,10 +125,11 @@ public:
                                 Double_t time0);
   // Closest seg index; no max-distance cut (ADC/dE attach).
   static Int_t MatchHtofBySeg(Double_t cl_seg,
-                              const std::vector<Double_t>& segs);
-  // Plane residual for match QA: abs_s = |(pos-origin)·n|, dRho = |ρ_xz - L|.
+                              const std::vector<Double_t>& seg_list);
+  // Match QA: plane_dist ≈0 on the plane; radial_offset = |ρ_XZ-L|
+  // (face-center offset; horizontal/vertical are on-face).
   Bool_t HtofMatchResidual(Int_t plane_id, const TVector3& pos,
-                           Double_t& abs_s, Double_t& drho) const;
+                           Double_t& plane_dist, Double_t& radial_offset) const;
   // Center-to-plane distance [mm] of HTOF face plane_id (dist_htof_mm[]); NaN if out of range.
   static Double_t HtofPlaneDistance(Int_t plane_id);
   // Unit normal of HTOF face plane_id (TPC frame); NaN vector if out of range.
