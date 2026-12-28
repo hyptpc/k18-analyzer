@@ -313,6 +313,230 @@ const BeamRunRange kBeamRunRanges[] = {
 
   // --- 0.814 GeV/c ---
   {3868, 3876, BeamSpecies::Kaon, 0.814, -1},
+
+  // --- 0.735 GeV/c ---
+  {4292, 4301, BeamSpecies::Kaon, 0.735, -1},
+  // --- pi- 0.735 GeV/c ---
+  {4306, 4309, BeamSpecies::Pion, 0.735, -1},
+  {4312, 4312, BeamSpecies::Pion, 0.735, -1},
+  // --- 0.735 GeV/c ---
+  {4315, 4315, BeamSpecies::Kaon, 0.735, -1},
+  {4317, 4317, BeamSpecies::Kaon, 0.735, -1},
+  {4323, 4323, BeamSpecies::Kaon, 0.735, -1},
+  {4325, 4325, BeamSpecies::Kaon, 0.735, -1},
+  {4327, 4328, BeamSpecies::Kaon, 0.735, -1},
+  // --- pbar 1.144 GeV/c ---
+  {4330, 4330, BeamSpecies::Proton, 1.144, -1},
+  {4332, 4333, BeamSpecies::Proton, 1.144, -1},
+  {4336, 4336, BeamSpecies::Proton, 1.144, -1},
+  {4338, 4338, BeamSpecies::Proton, 1.144, -1},
+  {4340, 4340, BeamSpecies::Proton, 1.144, -1},
+  {4342, 4342, BeamSpecies::Proton, 1.144, -1},
+  {4344, 4344, BeamSpecies::Proton, 1.144, -1},
+  // --- pi- 1.055 GeV/c ---
+  {4348, 4351, BeamSpecies::Pion, 1.055, -1},
+  // --- 0.735 GeV/c ---
+  {4359, 4362, BeamSpecies::Kaon, 0.735, -1},
+  // --- pi+ 1.055 GeV/c ---
+  {4367, 4369, BeamSpecies::Pion, 1.055, +1},
+  // --- 0.715 GeV/c ---
+  {4385, 4385, BeamSpecies::Kaon, 0.715, -1},
+  {4387, 4388, BeamSpecies::Kaon, 0.715, -1},
+  {4392, 4393, BeamSpecies::Kaon, 0.715, -1},
+  {4395, 4395, BeamSpecies::Kaon, 0.715, -1},
+  {4397, 4397, BeamSpecies::Kaon, 0.715, -1},
+  {4399, 4400, BeamSpecies::Kaon, 0.715, -1},
+  // --- 0.755 GeV/c ---
+  {4406, 4410, BeamSpecies::Kaon, 0.755, -1},
+  // --- 0.735 GeV/c ---
+  {4413, 4417, BeamSpecies::Kaon, 0.735, -1},
+  {4419, 4422, BeamSpecies::Kaon, 0.735, -1},
+  {4424, 4424, BeamSpecies::Kaon, 0.735, -1},
+  {4426, 4429, BeamSpecies::Kaon, 0.735, -1},
+  // --- 0.870 GeV/c ---
+  {4437, 4437, BeamSpecies::Kaon, 0.870, -1},
+  {4442, 4451, BeamSpecies::Kaon, 0.870, -1},
+  // --- 0.735 GeV/c ---
+  {4456, 4458, BeamSpecies::Kaon, 0.735, -1},
+  {4460, 4462, BeamSpecies::Kaon, 0.735, -1},
+  // --- 0.685 GeV/c ---
+  {4468, 4470, BeamSpecies::Kaon, 0.685, -1},
+  {4472, 4478, BeamSpecies::Kaon, 0.685, -1},
+  {4480, 4485, BeamSpecies::Kaon, 0.685, -1},
+  {4487, 4488, BeamSpecies::Kaon, 0.685, -1},
+  {4490, 4492, BeamSpecies::Kaon, 0.685, -1},
+  // --- 0.645 GeV/c ---
+  {4494, 4502, BeamSpecies::Kaon, 0.645, -1},
+  {4504, 4504, BeamSpecies::Kaon, 0.645, -1},
+  {4506, 4506, BeamSpecies::Kaon, 0.645, -1},
+  {4508, 4510, BeamSpecies::Kaon, 0.645, -1},
+  {4523, 4526, BeamSpecies::Kaon, 0.645, -1},
+  {4528, 4528, BeamSpecies::Kaon, 0.645, -1},
+  {4530, 4533, BeamSpecies::Kaon, 0.645, -1},
+  // --- 0.814 GeV/c ---
+  {4536, 4538, BeamSpecies::Kaon, 0.814, -1},
+  {4542, 4543, BeamSpecies::Kaon, 0.814, -1},
+  {4545, 4545, BeamSpecies::Kaon, 0.814, -1},
+  {4547, 4547, BeamSpecies::Kaon, 0.814, -1},
+  {4549, 4550, BeamSpecies::Kaon, 0.814, -1},
+  {4552, 4554, BeamSpecies::Kaon, 0.814, -1},
+  {4556, 4556, BeamSpecies::Kaon, 0.814, -1},
+  {4558, 4559, BeamSpecies::Kaon, 0.814, -1},
+  {4561, 4561, BeamSpecies::Kaon, 0.814, -1},
+  // --- 0.842 GeV/c ---
+  {4564, 4566, BeamSpecies::Kaon, 0.842, -1},
+  {4568, 4568, BeamSpecies::Kaon, 0.842, -1},
+  {4570, 4570, BeamSpecies::Kaon, 0.842, -1},
+  {4572, 4574, BeamSpecies::Kaon, 0.842, -1},
+  {4576, 4576, BeamSpecies::Kaon, 0.842, -1},
+  // --- 0.735 GeV/c ---
+  {4579, 4582, BeamSpecies::Kaon, 0.735, -1},
+  {4584, 4584, BeamSpecies::Kaon, 0.735, -1},
+  {4586, 4587, BeamSpecies::Kaon, 0.735, -1},
+  // --- pbar 1.144 GeV/c ---
+  {4591, 4595, BeamSpecies::Proton, 1.144, -1},
+  {4598, 4599, BeamSpecies::Proton, 1.144, -1},
+  {4601, 4607, BeamSpecies::Proton, 1.144, -1},
+  {4609, 4611, BeamSpecies::Proton, 1.144, -1},
+  {4613, 4620, BeamSpecies::Proton, 1.144, -1},
+  // --- pbar 1.170 GeV/c ---
+  {4625, 4627, BeamSpecies::Proton, 1.170, -1},
+  {4629, 4638, BeamSpecies::Proton, 1.170, -1},
+  {4641, 4646, BeamSpecies::Proton, 1.170, -1},
+  // --- pbar 1.114 GeV/c ---
+  {4649, 4655, BeamSpecies::Proton, 1.114, -1},
+  {4658, 4659, BeamSpecies::Proton, 1.114, -1},
+  {4661, 4667, BeamSpecies::Proton, 1.114, -1},
+  {4669, 4671, BeamSpecies::Proton, 1.114, -1},
+  // --- pbar 1.055 GeV/c ---
+  {4674, 4678, BeamSpecies::Proton, 1.055, -1},
+  {4680, 4681, BeamSpecies::Proton, 1.055, -1},
+  {4683, 4686, BeamSpecies::Proton, 1.055, -1},
+  {4689, 4691, BeamSpecies::Proton, 1.055, -1},
+  {4693, 4693, BeamSpecies::Proton, 1.055, -1},
+  {4695, 4696, BeamSpecies::Proton, 1.055, -1},
+  // --- pbar 1.000 GeV/c ---
+  {4699, 4700, BeamSpecies::Proton, 1.000, -1},
+  {4702, 4706, BeamSpecies::Proton, 1.000, -1},
+  {4718, 4725, BeamSpecies::Proton, 1.000, -1},
+  {4727, 4730, BeamSpecies::Proton, 1.000, -1},
+  // --- pbar 0.933 GeV/c ---
+  {4733, 4736, BeamSpecies::Proton, 0.933, -1},
+  {4738, 4739, BeamSpecies::Proton, 0.933, -1},
+  {4741, 4744, BeamSpecies::Proton, 0.933, -1},
+  {4746, 4749, BeamSpecies::Proton, 0.933, -1},
+  // --- pi- 1.037 GeV/c ---
+  {4754, 4756, BeamSpecies::Pion, 1.037, -1},
+  {4758, 4764, BeamSpecies::Pion, 1.037, -1},
+  {4766, 4766, BeamSpecies::Pion, 1.037, -1},
+  {4768, 4768, BeamSpecies::Pion, 1.037, -1},
+  // --- pi- 1.000 GeV/c ---
+  {4770, 4772, BeamSpecies::Pion, 1.000, -1},
+  {4774, 4778, BeamSpecies::Pion, 1.000, -1},
+  {4780, 4781, BeamSpecies::Pion, 1.000, -1},
+  // --- pi- 0.966 GeV/c ---
+  {4783, 4784, BeamSpecies::Pion, 0.966, -1},
+  {4786, 4795, BeamSpecies::Pion, 0.966, -1},
+  // --- pi- 1.073 GeV/c ---
+  {4798, 4806, BeamSpecies::Pion, 1.073, -1},
+  // --- pi- 1.109 GeV/c ---
+  {4809, 4816, BeamSpecies::Pion, 1.109, -1},
+  {4818, 4818, BeamSpecies::Pion, 1.109, -1},
+  // --- pbar 1.170 GeV/c ---
+  {4822, 4829, BeamSpecies::Proton, 1.170, -1},
+  {4831, 4831, BeamSpecies::Proton, 1.170, -1},
+  {4833, 4835, BeamSpecies::Proton, 1.170, -1},
+  {4837, 4840, BeamSpecies::Proton, 1.170, -1},
+  {4842, 4844, BeamSpecies::Proton, 1.170, -1},
+  {4846, 4852, BeamSpecies::Proton, 1.170, -1},
+  {4854, 4857, BeamSpecies::Proton, 1.170, -1},
+  {4860, 4864, BeamSpecies::Proton, 1.170, -1},
+  // --- pbar 1.144 GeV/c ---
+  {4867, 4875, BeamSpecies::Proton, 1.144, -1},
+  {4877, 4879, BeamSpecies::Proton, 1.144, -1},
+  {4881, 4894, BeamSpecies::Proton, 1.144, -1},
+  {4896, 4900, BeamSpecies::Proton, 1.144, -1},
+  // --- pbar 1.114 GeV/c ---
+  {4903, 4904, BeamSpecies::Proton, 1.114, -1},
+  {4906, 4906, BeamSpecies::Proton, 1.114, -1},
+  {4908, 4909, BeamSpecies::Proton, 1.114, -1},
+  {4912, 4916, BeamSpecies::Proton, 1.114, -1},
+  {4918, 4918, BeamSpecies::Proton, 1.114, -1},
+  {4920, 4932, BeamSpecies::Proton, 1.114, -1},
+  {4934, 4940, BeamSpecies::Proton, 1.114, -1},
+  // --- pbar 1.055 GeV/c ---
+  {4943, 4945, BeamSpecies::Proton, 1.055, -1},
+  {4947, 4948, BeamSpecies::Proton, 1.055, -1},
+  {4950, 4952, BeamSpecies::Proton, 1.055, -1},
+  {4954, 4955, BeamSpecies::Proton, 1.055, -1},
+  {4957, 4958, BeamSpecies::Proton, 1.055, -1},
+  {4960, 4961, BeamSpecies::Proton, 1.055, -1},
+  {4963, 4963, BeamSpecies::Proton, 1.055, -1},
+  {4993, 5000, BeamSpecies::Proton, 1.055, -1},
+  {5003, 5003, BeamSpecies::Proton, 1.055, -1},
+  {5005, 5007, BeamSpecies::Proton, 1.055, -1},
+  {5009, 5011, BeamSpecies::Proton, 1.055, -1},
+  // --- pbar 1.000 GeV/c ---
+  {5014, 5035, BeamSpecies::Proton, 1.000, -1},
+  {5037, 5040, BeamSpecies::Proton, 1.000, -1},
+  {5042, 5050, BeamSpecies::Proton, 1.000, -1},
+  // --- pbar 0.933 GeV/c ---
+  {5053, 5059, BeamSpecies::Proton, 0.933, -1},
+  {5062, 5063, BeamSpecies::Proton, 0.933, -1},
+  {5065, 5080, BeamSpecies::Proton, 0.933, -1},
+  {5082, 5082, BeamSpecies::Proton, 0.933, -1},
+  {5085, 5086, BeamSpecies::Proton, 0.933, -1},
+  {5088, 5088, BeamSpecies::Proton, 0.933, -1},
+  {5090, 5091, BeamSpecies::Proton, 0.933, -1},
+  {5096, 5105, BeamSpecies::Proton, 0.933, -1},
+  // --- pbar 0.870 GeV/c ---
+  {5108, 5109, BeamSpecies::Proton, 0.870, -1},
+  {5112, 5114, BeamSpecies::Proton, 0.870, -1},
+  // --- 1.170 GeV/c ---
+  {5118, 5120, BeamSpecies::Kaon, 1.170, -1},
+  // --- pi+ 1.109 GeV/c ---
+  {5179, 5182, BeamSpecies::Pion, 1.109, +1},
+  {5184, 5188, BeamSpecies::Pion, 1.109, +1},
+  {5190, 5192, BeamSpecies::Pion, 1.109, +1},
+  {5194, 5194, BeamSpecies::Pion, 1.109, +1},
+  // --- pi+ 1.073 GeV/c ---
+  {5197, 5202, BeamSpecies::Pion, 1.073, +1},
+  {5204, 5204, BeamSpecies::Pion, 1.073, +1},
+  {5206, 5207, BeamSpecies::Pion, 1.073, +1},
+  {5209, 5210, BeamSpecies::Pion, 1.073, +1},
+  // --- pi+ 1.037 GeV/c ---
+  {5213, 5222, BeamSpecies::Pion, 1.037, +1},
+  // --- pi+ 1.000 GeV/c ---
+  {5225, 5235, BeamSpecies::Pion, 1.000, +1},
+  // --- pi+ 0.966 GeV/c ---
+  {5238, 5239, BeamSpecies::Pion, 0.966, +1},
+  {5241, 5245, BeamSpecies::Pion, 0.966, +1},
+  {5250, 5253, BeamSpecies::Pion, 0.966, +1},
+  {5255, 5257, BeamSpecies::Pion, 0.966, +1},
+  // --- pi- 0.983 GeV/c ---
+  {5260, 5260, BeamSpecies::Pion, 0.983, -1},
+  {5262, 5267, BeamSpecies::Pion, 0.983, -1},
+  {5269, 5271, BeamSpecies::Pion, 0.983, -1},
+  // --- pi- 1.019 GeV/c ---
+  {5274, 5275, BeamSpecies::Pion, 1.019, -1},
+  {5277, 5277, BeamSpecies::Pion, 1.019, -1},
+  {5288, 5293, BeamSpecies::Pion, 1.019, -1},
+  // --- pi- 1.055 GeV/c ---
+  {5296, 5297, BeamSpecies::Pion, 1.055, -1},
+  {5299, 5305, BeamSpecies::Pion, 1.055, -1},
+  // --- pi- 1.091 GeV/c ---
+  {5308, 5310, BeamSpecies::Pion, 1.091, -1},
+  {5312, 5316, BeamSpecies::Pion, 1.091, -1},
+  // --- pi- 1.127 GeV/c ---
+  {5319, 5326, BeamSpecies::Pion, 1.127, -1},
+  // --- pi+ 1.019 GeV/c ---
+  {5330, 5336, BeamSpecies::Pion, 1.019, +1},
+  // --- pi+ 0.983 GeV/c ---
+  {5339, 5345, BeamSpecies::Pion, 0.983, +1},
+  // --- pi+ 1.055 GeV/c ---
+  {5348, 5354, BeamSpecies::Pion, 1.055, +1},
+  // --- pi+ 1.091 GeV/c ---
+  {5357, 5362, BeamSpecies::Pion, 1.091, +1},
 };
 
 Bool_t
